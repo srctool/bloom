@@ -1,0 +1,11 @@
+{
+  "name": "@srctool/bloom-gallery",
+  "version": "0.0.0",
+  "description": "The virtualized grid with sections (main)",
+  "license": "MPL-2.0",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  }
+}

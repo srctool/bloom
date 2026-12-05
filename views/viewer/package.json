@@ -1,0 +1,11 @@
+{
+  "name": "@srctool/bloom-viewer",
+  "version": "0.0.0",
+  "description": "The carousel, image canvas and media player (main)",
+  "license": "MPL-2.0",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  }
+}

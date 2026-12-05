@@ -1,0 +1,19 @@
+[package]
+name = "bloom-sidecar"
+description = "Bloom's sidecar: JSON-RPC over stdio, wiring bloom-core to the plugin API"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "bloom-sidecar"
+path = "src/main.rs"
+
+[dependencies]
+bloom-core = { path = "../bloom-core" }

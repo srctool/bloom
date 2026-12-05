@@ -1,0 +1,11 @@
+{
+  "name": "@srctool/bloom-shared",
+  "version": "0.0.0",
+  "description": "Components, stores and the protocol client shared by Bloom's views",
+  "license": "MPL-2.0",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  }
+}

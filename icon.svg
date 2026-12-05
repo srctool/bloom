@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="currentColor">
+  <!-- Bloom: a flower over stacked photos (Material Symbols style, 24 px grid) -->
+  <path d="M4 6H2v14a2 2 0 0 0 2 2h14v-2H4z"/>
+  <path d="M20 2H8a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2m0 14H8V4h12z"/>
+  <path d="M14 7.2a1.6 1.6 0 1 1-.01 0zM14 6.1c.5-1 1.9-1 2.2.1.9-.1 1.5 1 .9 1.8.6.7 0 1.9-.9 1.8-.3 1-1.7 1.1-2.2.1-.5 1-1.9.9-2.2-.1-.9.1-1.5-1.1-.9-1.8-.6-.8 0-1.9.9-1.8.3-1.1 1.7-1.1 2.2-.1M13.5 11h1v3.5h-1z"/>
+</svg>

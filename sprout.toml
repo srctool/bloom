@@ -1,0 +1,44 @@
+# Bloom's manifest. Reference: Croft's Plugin Model; Bloom's essentials in docs/design/05 - Development.md.
+id = "srctool.bloom"
+name = "Bloom"
+version = "0.1.0"
+api = "^0.1"
+license = "MPL-2.0"
+icon = "icon.svg"
+
+[updates]
+source = "github:srctool/bloom"
+
+[sidecar]
+command = "bin/bloom-sidecar"
+keepAlive = false
+
+[[parts]]
+id = "gallery"
+required = true
+memory = { views = "100MB", sidecar = "60MB" }
+
+[[parts]]
+id = "viewer"
+required = true
+
+[[parts]]
+id = "video"
+
+[[parts]]
+id = "formats"            # any format through FFmpeg (BL-5)
+memory = { sidecar = "40MB" }
+permissions = { process = ["ffmpeg", "ffprobe"], network = ["github.com", "objects.githubusercontent.com"] }
+
+[[contributes.openers]]
+files = ["image/*", "video/*", "audio/*", "*.heic", "*.cr2", "*.cr3", "*.nef", "*.arw", "*.dng", "*.psd", "*.jxl", "*.exr", "*.mkv", "*.avi", "*.flac", "*.opus"]
+
+[[contributes.systemActions]]
+id = "openInBloom"
+title = "Open in Bloom"
+command = "bloom.open"
+matches = ["folder", "image/*", "video/*", "audio/*"]
+runs = "window"
+
+[permissions]
+fs = ["project:read"]

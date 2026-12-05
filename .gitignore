@@ -1,0 +1,23 @@
+# Personal agent settings and notes (contain local paths)
+CLAUDE.local.md
+.claude/settings.local.json
+
+# Rust
+target/
+
+# Node
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Built sprouts
+*.sprout
+
+# IDEs and OS
+.idea/
+.vscode/
+.DS_Store
+
+# Generated test media
+tests/fixtures/large/
+tests/fixtures/formats/out/

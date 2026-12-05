@@ -1,0 +1,11 @@
+{
+  "name": "@srctool/bloom-protocol",
+  "version": "0.0.0",
+  "description": "Bloom's sidecar methods and events as TypeScript types",
+  "license": "MPL-2.0",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  }
+}
