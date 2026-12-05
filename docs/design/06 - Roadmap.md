@@ -57,6 +57,14 @@ Bloom has no fixed Croft milestone: it joins whenever it's ready after L2 (Croft
 | M2-8 | Images beyond the webview: HEIC, RAW, TIFF, PSD, JXL, EXR | FR-20 |
 | M2-9 | Video and audio thumbnails through FFmpeg where the OS can't | FR-4 |
 
+## M3 and M4 work items
+
+| # | Work item | FR |
+|---|---|---|
+| M3-1 | Greenhouse captures as a live section | FR-15, FR-11 |
+| M3-2 | Send to Farmhand | FR-15 |
+| M4-1 | System action Open in Bloom in Finder and File Explorer | FR-14 |
+
 ## Risks
 
 | Risk | Mitigation |
