@@ -68,7 +68,8 @@ fn nfr3_a_hit_is_not_made_again_even_after_a_restart() {
 fn nfr3_a_changed_path_size_mtime_or_thumb_size_is_a_new_key() {
     let base = CacheKey::new(Path::new("a/b.png"), 10, Some(T0), 3);
     assert_eq!(base, CacheKey::new(Path::new("a/b.png"), 10, Some(T0), 3));
-    let later = T0 + Duration::from_nanos(1);
+    // Windows keeps times in 100 ns steps, so "1 ns later" would be the same time there.
+    let later = T0 + Duration::from_micros(1);
     for other in [
         CacheKey::new(Path::new("a/c.png"), 10, Some(T0), 3),
         CacheKey::new(Path::new("a/b.png"), 11, Some(T0), 3),
