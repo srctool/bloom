@@ -83,6 +83,6 @@ Before reporting a task done, all checks pass; report real output, failures incl
 
 | | |
 |---|---|
-| Milestone | **M0 Setup** — plan in `plans/M0.md` (draft, waiting for review) |
-| Next | review `plans/M0.md`, then M0-2 (walker and media detection) |
+| Milestone | **M0 Setup** — plan in `plans/M0.md` (approved 2026-12-06) |
+| Next | M0-2 (walker and media detection), then M0-3, M0-4, M0-5 |
 | Blocked on Croft | the `srctool-sprout` SDK and fake host (Croft L0-4, L0-5) before the sidecar and views can run |
