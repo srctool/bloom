@@ -51,3 +51,12 @@ One line per state change; `Ruling:` lines record decisions taken while building
 - Ruling: benchmarks are a plain `main` without a benchmark framework — each step runs once and takes seconds, and it adds no dependency — cost if wrong: no statistics or regression tracking.
 - 2026-12-07 — M0-5 done: #40 squash-merged into `milestone/m0`; #5 closed, card Done, ticked in #6.
 - 2026-12-07 — **M0 done.** #6 closed, card Done; M1 tasks (#7–#17) moved from Backlog to Todo. #6's "CI green on `main`" is left unticked: `main` only changes on a release. Next: `milestone/m0` into `develop` on the user's go-ahead.
+- 2026-12-07 — M0 merged into `develop` with a merge commit (#42); `milestone/m0` deleted.
+- 2026-12-07 — `milestone/m1` cut from `develop`; `plans/M1.md` drafted after checking plugin API v0 (tag `v0.1.0`), waiting for review.
+- 2026-12-07 — M1 plan approved by the user with every recommendation (Q1–Q6); M1-0 added.
+- Ruling: until Croft defines it, views reach the sidecar through `commands.execute` behind one transport interface in `views/shared` — plugin API v0 defines no way — cost if wrong: replace one adapter.
+- Ruling: until `streams` exists, `bloom.thumbs` results carry base64 WebP in batches — approved interim; the Protocol note keeps `streamId` — cost if wrong: replace the delivery, more memory and copying meanwhile.
+- Ruling: in development the sidecar gets the project folder from an environment variable pointing at `dev/project`; the real way is asked of Croft — cost if wrong: M1-1's wiring changes.
+- Ruling: the context menu ships Copy Path, Rename and Move to Trash; Reveal, Open With and Open in default app wait for Croft — no host method yet — cost if wrong: FR-9 and FR-12 are incomplete in 1.0.
+- Ruling: `project:write` is added to the manifest in M1-11, for Rename and Move to Trash only (approved) — the Architecture note lists it — cost if wrong: none.
+- Ruling: in M1 the view draws a video's first frame and reports its length and size; native or FFmpeg frames are M2-9 (approved) — platform code needs `unsafe` — cost if wrong: no video thumbnails for formats the webview can't play.
