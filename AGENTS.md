@@ -35,10 +35,17 @@ Rules:
 ## 3. How work is executed
 
 1. **One plan per milestone** in `plans/<milestone>.md` (M0 first), from the Roadmap's work items: tasks, source notes, files, tests, *Done when*. A plan is reviewed before coding.
-2. **One task at a time:** read its notes, write tests first where it makes sense, implement, run the checks (§5), update `plans/progress.md`, then **stop and report** (what changed, real test output, rulings, what's next).
+2. **One task at a time:** read its notes, write tests first where it makes sense, implement, run the checks (§5), update `plans/progress.md`, open the PR (6), clean up after the merge (7), then **stop and report** (what changed, real test output, rulings, the PR link, what's next).
 3. **Ledger** `plans/progress.md`: one line per state change, plus `Ruling:` lines (`what — why — cost if wrong`).
-4. **Commits** only when the user approves: Conventional Commits, `git commit -s`, one per task unless asked otherwise.
-5. **GitHub:** tasks are issues in the milestone (M0…M4) and on the srctool **Bloom** project; reference the issue in the PR.
+4. **Worktrees:** every task runs in its **own git worktree** on its own branch, cut from `main`, **inside the repository** under `.worktree/` (ignored by git): `git worktree add -b <type>/<task-id>-<slug> .worktree/<task-id>-<slug> main`. Never outside the repository. Nothing is edited or committed in the main checkout, and nothing is committed directly to `main`.
+5. **Commits** on the task's branch: Conventional Commits, `git commit -s`, one per task unless asked otherwise.
+6. **Pull requests:** when the task is done and the checks pass, push the branch and open a **pull request to `main`**: what changed, real test output, rulings, `Closes #<issue>`. The user reviews and merges.
+7. **Clean up after every merge:** as soon as a PR is merged into `main`, remove its worktree (`git worktree remove <path>`), delete its local and remote branch, and bring the main checkout's `main` up to date (`git pull --ff-only`). No merged worktree is left behind.
+8. **GitHub project cards are moved by hand** (the board's automations are off). Tasks are issues in the milestone (M0…M4) and on the srctool **Bloom** project (#12):
+   - task started → its card to **In Progress**;
+   - PR opened → the card stays In Progress, the PR says `Closes #<issue>`;
+   - PR merged → the card to **Done**, the issue closed, and its box ticked in the milestone's parent issue (M0 #6, M1 #18, M2 #28, M3 #31, M4 #33), edited with a script rather than shell substitution, since `[ ]` is a glob;
+   - every task of a milestone done → the parent issue closed and its card to **Done**; the next milestone's tasks move from **Backlog** to **Todo**.
 
 ## 4. Testing rules
 
