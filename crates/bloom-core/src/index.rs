@@ -10,7 +10,7 @@
 //! An item's id is a hash of its full path: the same on every open, and distinct between
 //! projects, because `bloom.media` and `bloom.info` name no index.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -18,7 +18,7 @@ use std::time::SystemTime;
 use sha2::{Digest, Sha256};
 
 use crate::sort::{FolderKey, NameKey};
-use crate::walk::{MediaFile, MediaKind};
+use crate::walk::{MediaFile, MediaKind, WalkIssue};
 
 /// 32 hex characters.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -56,6 +56,26 @@ pub struct Item {
     pub path: PathBuf,
 }
 
+/// One folder's header in the grid and the side list (FR-2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Section {
+    /// As [`Item::section`].
+    pub path: String,
+    pub count: usize,
+    /// Something in this folder can't be read (`bloom-walk-permission-denied`); the header
+    /// shows a notice. Such a section may be empty.
+    pub unreadable: bool,
+}
+
+/// The folder as the views see it: `/` on every OS.
+fn section_path(folder: &Path) -> String {
+    folder
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
 // The exact path or name breaks ties the keys can't: names that aren't Unicode can look alike.
 type SectionKey = (FolderKey, PathBuf);
 type ItemKey = (NameKey, OsString);
@@ -66,6 +86,7 @@ pub struct Index {
     root: PathBuf,
     sections: BTreeMap<SectionKey, BTreeMap<ItemKey, Item>>,
     ids: HashMap<ItemId, (SectionKey, ItemKey)>,
+    unreadable: BTreeSet<SectionKey>,
 }
 
 impl Index {
@@ -74,6 +95,7 @@ impl Index {
             root: root.to_path_buf(),
             sections: BTreeMap::new(),
             ids: HashMap::new(),
+            unreadable: BTreeSet::new(),
         }
     }
 
@@ -90,11 +112,7 @@ impl Index {
         let relative = file.path.strip_prefix(&self.root).ok()?;
         let name = relative.file_name()?.to_os_string();
         let folder = relative.parent().unwrap_or(Path::new("")).to_path_buf();
-        let section = folder
-            .components()
-            .map(|c| c.as_os_str().to_string_lossy())
-            .collect::<Vec<_>>()
-            .join("/");
+        let section = section_path(&folder);
         let display = name.to_string_lossy().into_owned();
         let section_key = (FolderKey::new(&folder), folder);
         let item_key = (NameKey::new(&display), name);
@@ -114,6 +132,40 @@ impl Index {
             .insert(item_key.clone(), item);
         self.ids.insert(id.clone(), (section_key, item_key));
         Some(id)
+    }
+
+    /// Notes a problem the walk reported. Only unreadable folders and files change what's
+    /// shown; a symlink loop is skipped silently.
+    pub fn record(&mut self, issue: &WalkIssue) {
+        let WalkIssue::PermissionDenied { path } = issue else {
+            return;
+        };
+        // A folder gets the notice itself; a file's notice goes on its folder.
+        let folder = if path.is_dir() {
+            path.as_path()
+        } else {
+            match path.parent() {
+                Some(parent) => parent,
+                None => return,
+            }
+        };
+        if let Ok(relative) = folder.strip_prefix(&self.root) {
+            let relative = relative.to_path_buf();
+            self.unreadable
+                .insert((FolderKey::new(&relative), relative));
+        }
+    }
+
+    /// Every folder with media or a notice, in path order, parents before children.
+    pub fn sections(&self) -> Vec<Section> {
+        let keys: BTreeSet<&SectionKey> = self.sections.keys().chain(&self.unreadable).collect();
+        keys.into_iter()
+            .map(|key| Section {
+                path: section_path(&key.1),
+                count: self.sections.get(key).map_or(0, BTreeMap::len),
+                unreadable: self.unreadable.contains(key),
+            })
+            .collect()
     }
 
     pub fn get(&self, id: &ItemId) -> Option<&Item> {

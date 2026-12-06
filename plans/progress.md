@@ -65,3 +65,7 @@ One line per state change; `Ruling:` lines record decisions taken while building
 - Ruling: an item's id is the first 16 bytes of SHA-256 of its full path — stable across opens and distinct between projects, since `bloom.media` names no index — cost if wrong: M1-10 must keep ids across renames and handle a new file at an old path.
 - Ruling: the index is in grid order at every moment (positions shift while the walk runs) rather than in discovery order — positions never need a final re-sort and the grid and carousel share one order (BL-3) — cost if wrong: views must refetch visible items on progress.
 - Ruling: sections' counts and the unreadable-folder notices are left to M1-2 — one task each — cost if wrong: none.
+- 2026-12-07 — M1-1 core merged (#45); #7 stays open for the wiring.
+- 2026-12-07 — M1-2 started (#8 In Progress): `Index::sections` (path, count, unreadable notice) and `Index::record`. AC-1's order holds in the core; it's checked end to end with the grid (M1-4). PR open.
+- Ruling: only permission errors put a notice on a section (a file's on its folder), and such a section can have count 0; symlink loops and other I/O errors are silent — the Architecture note names only `bloom-walk-permission-denied` — cost if wrong: some failures aren't visible.
+- Open: `bloom.open`'s `sections` has only `path` and `count`; the notice needs a field (proposed: `error?: "bloom-walk-permission-denied"`) in the Protocol note before the wiring — a protocol change, for the user.
