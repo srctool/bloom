@@ -60,3 +60,8 @@ One line per state change; `Ruling:` lines record decisions taken while building
 - Ruling: the context menu ships Copy Path, Rename and Move to Trash; Reveal, Open With and Open in default app wait for Croft — no host method yet — cost if wrong: FR-9 and FR-12 are incomplete in 1.0.
 - Ruling: `project:write` is added to the manifest in M1-11, for Rename and Move to Trash only (approved) — the Architecture note lists it — cost if wrong: none.
 - Ruling: in M1 the view draws a video's first frame and reports its length and size; native or FFmpeg frames are M2-9 (approved) — platform code needs `unsafe` — cost if wrong: no video thumbnails for formats the webview can't play.
+- 2026-12-07 — M1 plan merged (#43); M1-0 filed as #44.
+- 2026-12-07 — M1-1 started (#7 In Progress), core part: `walk_with` hands files over as they're found and can be cancelled; `bloom-core::index` keeps them in grid order with stable ids, paging and positions. Index memory (release, Apple M1 Pro): 22 MB process peak at 10,000 items, 200 MB at 100,000. Wiring (sidecar methods, schemas, progress events) waits for M1-0. PR open.
+- Ruling: an item's id is the first 16 bytes of SHA-256 of its full path — stable across opens and distinct between projects, since `bloom.media` names no index — cost if wrong: M1-10 must keep ids across renames and handle a new file at an old path.
+- Ruling: the index is in grid order at every moment (positions shift while the walk runs) rather than in discovery order — positions never need a final re-sort and the grid and carousel share one order (BL-3) — cost if wrong: views must refetch visible items on progress.
+- Ruling: sections' counts and the unreadable-folder notices are left to M1-2 — one task each — cost if wrong: none.

@@ -14,6 +14,7 @@ pub use detect::{ByExtension, MediaKind, SNIFF_LEN, by_extension, detect, sniff}
 
 use std::fs::Metadata;
 use std::io;
+use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -81,8 +82,33 @@ pub enum WalkError {
     NotAFolder { path: PathBuf },
 }
 
+/// What [`walk_with`] hands over, one at a time.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WalkEvent {
+    File(MediaFile),
+    Issue(WalkIssue),
+}
+
 /// Walks `root` and its subfolders and returns every media file in it.
 pub fn walk(root: &Path, options: &WalkOptions) -> Result<Walk, WalkError> {
+    let mut found = Walk::default();
+    walk_with(root, options, |event| {
+        match event {
+            WalkEvent::File(file) => found.files.push(file),
+            WalkEvent::Issue(issue) => found.issues.push(issue),
+        }
+        ControlFlow::Continue(())
+    })?;
+    Ok(found)
+}
+
+/// Like [`walk`], but hands each file and issue to `visit` as soon as it's found, so a large
+/// folder shows up while the walk continues. Returning `Break` stops the walk.
+pub fn walk_with(
+    root: &Path,
+    options: &WalkOptions,
+    mut visit: impl FnMut(WalkEvent) -> ControlFlow<()>,
+) -> Result<(), WalkError> {
     let meta = std::fs::metadata(root).map_err(|source| WalkError::Root {
         path: root.to_path_buf(),
         source,
@@ -109,37 +135,41 @@ pub fn walk(root: &Path, options: &WalkOptions) -> Result<Walk, WalkError> {
         .filter_entry(|entry| entry.file_name() != ".git")
         .build();
 
-    let mut found = Walk::default();
     for entry in walker {
-        let entry = match entry {
-            Ok(entry) => entry,
-            Err(err) => {
-                found.issues.push(issue(err));
-                continue;
-            }
+        let event = match entry {
+            Ok(entry) => match media(&entry) {
+                Some(event) => event,
+                None => continue,
+            },
+            Err(err) => WalkEvent::Issue(issue(err)),
         };
-        // Without `follow_links`, a symlink's file type is "symlink", so links are skipped here.
-        if !entry.file_type().is_some_and(|t| t.is_file()) {
-            continue;
+        if visit(event).is_break() {
+            break;
         }
-        let path = entry.path();
-        let kind = match detect(path) {
-            Ok(Some(kind)) => kind,
-            Ok(None) => continue,
-            Err(err) => {
-                found.issues.push(io_issue(Some(path.to_path_buf()), &err));
-                continue;
-            }
-        };
-        let meta: Option<Metadata> = entry.metadata().ok();
-        found.files.push(MediaFile {
-            path: path.to_path_buf(),
-            kind,
-            size: meta.as_ref().map_or(0, Metadata::len),
-            modified: meta.and_then(|m| m.modified().ok()),
-        });
     }
-    Ok(found)
+    Ok(())
+}
+
+/// The event for one entry, if it's a media file or can't be read.
+fn media(entry: &ignore::DirEntry) -> Option<WalkEvent> {
+    // Without `follow_links`, a symlink's file type is "symlink", so links are skipped here.
+    if !entry.file_type().is_some_and(|t| t.is_file()) {
+        return None;
+    }
+    let path = entry.path();
+    let kind = match detect(path) {
+        Ok(kind) => kind?,
+        Err(err) => {
+            return Some(WalkEvent::Issue(io_issue(Some(path.to_path_buf()), &err)));
+        }
+    };
+    let meta: Option<Metadata> = entry.metadata().ok();
+    Some(WalkEvent::File(MediaFile {
+        path: path.to_path_buf(),
+        kind,
+        size: meta.as_ref().map_or(0, Metadata::len),
+        modified: meta.and_then(|m| m.modified().ok()),
+    }))
 }
 
 /// Turns the `ignore` crate's nested error into a flat [`WalkIssue`].
