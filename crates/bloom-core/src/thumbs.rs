@@ -5,25 +5,32 @@
 //! Video and audio first frames come later (M1-3, M2-9).
 //!
 //! Huge images are the memory risk (NFR-5): JPEGs are decoded at 1/2, 1/4 or 1/8 scale, other
-//! formats are refused above [`MAX_DECODED_BYTES`], and large decodes run one at a time.
+//! formats are refused above [`MAX_DECODED_BYTES`], and decodes running at once share a byte budget
+//! (an image needing more than all of it is decoded on its own).
 
 use std::fs::File;
 use std::io::{self, BufReader};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::Arc;
 
 use image::metadata::Orientation;
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits};
 
 use crate::cache::{Cache, CacheKey};
 
+mod budget;
+mod queue;
+
+use budget::{Budget, DECODE_BUDGET, Reservation};
+pub use queue::{Event, RequestId, ThumbQueue, default_workers};
+
+static DECODES: Budget = Budget::new(DECODE_BUDGET);
+
 /// Largest decoded image held in memory: 100 MP in RGBA, with some room.
 pub const MAX_DECODED_BYTES: u64 = 512 * 1024 * 1024;
 /// Largest source JPEG, whatever the decode scale: progressive JPEGs buffer every coefficient.
 const MAX_JPEG_PIXELS: u64 = 256_000_000;
-/// Above this many source pixels only one decode runs at a time.
-const LARGE_PIXELS: u64 = 24_000_000;
 const WEBP_QUALITY: f32 = 80.0;
 
 /// The five steps of the grid's size slider (the protocol's `size: 1..5`).
@@ -109,10 +116,10 @@ fn make_unguarded(path: &Path, size: ThumbSize) -> Result<Vec<u8>, ThumbError> {
     // The content decides the format; the extension is only the fallback (TGA has no magic).
     let reader = ImageReader::open(path)?.with_guessed_format()?;
     let edge = size.long_edge();
-    let _one_at_a_time;
+    let _reserved;
     let (image, orientation) = if reader.format() == Some(ImageFormat::Jpeg) {
         let (image, orientation, guard) = decode_jpeg(path, edge)?;
-        _one_at_a_time = guard;
+        _reserved = guard;
         (image, orientation)
     } else {
         let mut reader = reader;
@@ -123,8 +130,8 @@ fn make_unguarded(path: &Path, size: ThumbSize) -> Result<Vec<u8>, ThumbError> {
         if decoder.total_bytes() > MAX_DECODED_BYTES {
             return Err(ThumbError::decode("the image is too large"));
         }
-        let (width, height) = decoder.dimensions();
-        _one_at_a_time = large_decode_guard(u64::from(width) * u64::from(height));
+        // The decoded pixels, and about as much again for the copies made from them.
+        _reserved = DECODES.reserve(decoder.total_bytes() * 2);
         let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
         let image = DynamicImage::from_decoder(decoder).map_err(ThumbError::decode)?;
         (image, orientation)
@@ -140,13 +147,7 @@ fn make_unguarded(path: &Path, size: ThumbSize) -> Result<Vec<u8>, ThumbError> {
     encode(&thumb)
 }
 
-fn large_decode_guard(pixels: u64) -> Option<MutexGuard<'static, ()>> {
-    static LARGE: Mutex<()> = Mutex::new(());
-    // The lock guards no data, so a poisoned one is still usable.
-    (pixels > LARGE_PIXELS).then(|| LARGE.lock().unwrap_or_else(PoisonError::into_inner))
-}
-
-type Decoded = (DynamicImage, Orientation, Option<MutexGuard<'static, ()>>);
+type Decoded = (DynamicImage, Orientation, Reservation<'static>);
 
 fn decode_jpeg(path: &Path, edge: u32) -> Result<Decoded, ThumbError> {
     let mut decoder = jpeg_decoder::Decoder::new(BufReader::new(File::open(path)?));
@@ -158,10 +159,16 @@ fn decode_jpeg(path: &Path, edge: u32) -> Result<Decoded, ThumbError> {
     if pixels > MAX_JPEG_PIXELS {
         return Err(ThumbError::decode("the image is too large"));
     }
-    let guard = large_decode_guard(pixels);
     // Picks the smallest scale whose longer side still covers the thumbnail.
     let wanted = u16::try_from(edge).unwrap_or(u16::MAX);
-    decoder.scale(wanted, wanted).map_err(ThumbError::decode)?;
+    let (width, height) = decoder.scale(wanted, wanted).map_err(ThumbError::decode)?;
+    // Component planes, the output and our copy at the reduced size; a progressive JPEG also
+    // keeps two bytes for every sample of the full image.
+    let mut needed = u64::from(width) * u64::from(height) * 3 * 3;
+    if source.coding_process == jpeg_decoder::CodingProcess::DctProgressive {
+        needed += pixels * 6;
+    }
+    let reserved = DECODES.reserve(needed);
     let orientation = decoder
         .exif_data()
         .and_then(Orientation::from_exif_chunk)
@@ -205,7 +212,7 @@ fn decode_jpeg(path: &Path, edge: u32) -> Result<Decoded, ThumbError> {
         }
     }
     .ok_or_else(|| ThumbError::decode("the pixel data is short"))?;
-    Ok((image, orientation, guard))
+    Ok((image, orientation, reserved))
 }
 
 fn encode(image: &DynamicImage) -> Result<Vec<u8>, ThumbError> {
