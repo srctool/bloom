@@ -1,3 +1,6 @@
+# Task worktrees (AGENTS.md §3.4)
+.worktree/
+
 # Personal agent settings and notes (contain local paths)
 CLAUDE.local.md
 .claude/settings.local.json
