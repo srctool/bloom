@@ -49,3 +49,5 @@ One line per state change; `Ruling:` lines record decisions taken while building
 - Ruling: the large folder is 70% JPEG 1920×1280, 20% PNG 1280×800, 10% JPEG 4000×3000, synthetic — the design gives only the count — cost if wrong: real photo folders are slower than the measured time.
 - Ruling: the generator lives in `crates/bloom-core/examples/`, not `tests/fixtures/gen/` as the Development note's tree shows — approved in the M0 plan — cost if wrong: move the file.
 - Ruling: benchmarks are a plain `main` without a benchmark framework — each step runs once and takes seconds, and it adds no dependency — cost if wrong: no statistics or regression tracking.
+- 2026-12-07 — M0-5 done: #40 squash-merged into `milestone/m0`; #5 closed, card Done, ticked in #6.
+- 2026-12-07 — **M0 done.** #6 closed, card Done; M1 tasks (#7–#17) moved from Backlog to Todo. #6's "CI green on `main`" is left unticked: `main` only changes on a release. Next: `milestone/m0` into `develop` on the user's go-ahead.
