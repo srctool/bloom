@@ -1,6 +1,149 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (C) 2026 Bloom contributors
 
-//! Sections (folder path, items), item ids and incremental updates from `fs.changed`.
+//! The media of one root, behind `bloom.open`, `bloom.items` and `bloom.position` (FR-1).
 //!
-//! Built in M1-1 (FR-1, FR-2, FR-11).
+//! Filled one file at a time while the walk runs, and always in grid order (sections by folder
+//! path, files by natural name; BL-3), so positions are right at every moment: they move as
+//! files arrive, but never need a final re-sort.
+//!
+//! An item's id is a hash of its full path: the same on every open, and distinct between
+//! projects, because `bloom.media` and `bloom.info` name no index.
+
+use std::collections::{BTreeMap, HashMap};
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+use sha2::{Digest, Sha256};
+
+use crate::sort::{FolderKey, NameKey};
+use crate::walk::{MediaFile, MediaKind};
+
+/// 32 hex characters.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ItemId(String);
+
+impl ItemId {
+    fn of(path: &Path) -> Self {
+        let digest = Sha256::digest(path.as_os_str().as_encoded_bytes());
+        Self(digest[..16].iter().map(|b| format!("{b:02x}")).collect())
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// An id as a view sends it back.
+impl From<String> for ItemId {
+    fn from(id: String) -> Self {
+        Self(id)
+    }
+}
+
+/// One media file, with what `bloom.items` reports. Dimensions and duration come later.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Item {
+    pub id: ItemId,
+    /// The folder below the root, with `/` on every OS; empty for the root itself.
+    pub section: String,
+    pub name: String,
+    pub kind: MediaKind,
+    pub size: u64,
+    pub modified: Option<SystemTime>,
+    /// Where the file is, for thumbnails and playback.
+    pub path: PathBuf,
+}
+
+// The exact path or name breaks ties the keys can't: names that aren't Unicode can look alike.
+type SectionKey = (FolderKey, PathBuf);
+type ItemKey = (NameKey, OsString);
+
+/// The items of one root.
+#[derive(Debug)]
+pub struct Index {
+    root: PathBuf,
+    sections: BTreeMap<SectionKey, BTreeMap<ItemKey, Item>>,
+    ids: HashMap<ItemId, (SectionKey, ItemKey)>,
+}
+
+impl Index {
+    pub fn new(root: &Path) -> Self {
+        Self {
+            root: root.to_path_buf(),
+            sections: BTreeMap::new(),
+            ids: HashMap::new(),
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        self.ids.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.ids.is_empty()
+    }
+
+    /// Adds a file, or updates it if it's already there. `None` if it isn't below the root.
+    pub fn insert(&mut self, file: MediaFile) -> Option<ItemId> {
+        let relative = file.path.strip_prefix(&self.root).ok()?;
+        let name = relative.file_name()?.to_os_string();
+        let folder = relative.parent().unwrap_or(Path::new("")).to_path_buf();
+        let section = folder
+            .components()
+            .map(|c| c.as_os_str().to_string_lossy())
+            .collect::<Vec<_>>()
+            .join("/");
+        let display = name.to_string_lossy().into_owned();
+        let section_key = (FolderKey::new(&folder), folder);
+        let item_key = (NameKey::new(&display), name);
+        let id = ItemId::of(&file.path);
+        let item = Item {
+            id: id.clone(),
+            section,
+            name: display,
+            kind: file.kind,
+            size: file.size,
+            modified: file.modified,
+            path: file.path,
+        };
+        self.sections
+            .entry(section_key.clone())
+            .or_default()
+            .insert(item_key.clone(), item);
+        self.ids.insert(id.clone(), (section_key, item_key));
+        Some(id)
+    }
+
+    pub fn get(&self, id: &ItemId) -> Option<&Item> {
+        let (section, item) = self.ids.get(id)?;
+        self.sections.get(section)?.get(item)
+    }
+
+    /// Up to `count` items in grid order, starting at position `from`.
+    pub fn items(&self, from: usize, count: usize) -> Vec<&Item> {
+        let mut skip = from;
+        let mut found = Vec::with_capacity(count.min(self.len()));
+        for items in self.sections.values() {
+            // Whole sections before `from` are passed over without visiting their items.
+            if skip >= items.len() {
+                skip -= items.len();
+                continue;
+            }
+            found.extend(items.values().skip(skip).take(count - found.len()));
+            skip = 0;
+            if found.len() == count {
+                break;
+            }
+        }
+        found
+    }
+
+    /// The item's place in grid order (`bloom.position`).
+    pub fn position(&self, id: &ItemId) -> Option<usize> {
+        let (section, item) = self.ids.get(id)?;
+        let before: usize = self.sections.range(..section).map(|(_, i)| i.len()).sum();
+        Some(before + self.sections.get(section)?.range(..item).count())
+    }
+}
