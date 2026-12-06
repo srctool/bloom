@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (C) 2026 Bloom contributors
 
-//! Bloom's sidecar: decodes JSON-RPC requests from Croft over stdio, calls `bloom-core`, and
-//! encodes results and events. Methods: `docs/design/03 - Protocol.md`.
-//! Wired to the `srctool-sprout` SDK once Croft publishes plugin API v0 (Croft L0-7).
+//! Runs Bloom's sidecar on stdin and stdout and exits with the plugin API's exit code.
 
-fn main() {
-    eprintln!(
-        "bloom-sidecar: not implemented yet (plugin API {})",
-        bloom_core::API
-    );
+#[tokio::main(flavor = "current_thread")]
+async fn main() {
+    match bloom_sidecar::sprout().run_stdio().await {
+        Ok(exit) => std::process::exit(exit.code()),
+        Err(error) => {
+            eprintln!("bloom-sidecar: {error}");
+            std::process::exit(2);
+        }
+    }
 }

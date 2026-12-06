@@ -34,11 +34,20 @@ Rules:
 
 ## 3. How work is executed
 
+Croft's shared rules for every sprout (Sprout Development › Lifecycle › Branches, reviews and versions) apply; this section spells them out for Bloom.
+
 1. **One plan per milestone** in `plans/<milestone>.md` (M0 first), from the Roadmap's work items: tasks, source notes, files, tests, *Done when*. A plan is reviewed before coding.
-2. **One task at a time:** read its notes, write tests first where it makes sense, implement, run the checks (§5), update `plans/progress.md`, then **stop and report** (what changed, real test output, rulings, what's next).
+2. **One task at a time:** read its notes, write tests first where it makes sense, implement, run the checks (§5), update `plans/progress.md`, open the PR (6), clean up after the merge (7), then **stop and report** (what changed, real test output, rulings, the PR link, what's next).
 3. **Ledger** `plans/progress.md`: one line per state change, plus `Ruling:` lines (`what — why — cost if wrong`).
-4. **Commits** only when the user approves: Conventional Commits, `git commit -s`, one per task unless asked otherwise.
-5. **GitHub:** tasks are issues in the milestone (M0…M4) and on the srctool **Bloom** project; reference the issue in the PR.
+4. **Worktrees:** every task in its **own git worktree** inside the repository, under `.worktree/<task-id>-<slug>` (git-ignored), on one short-lived branch cut from `main`: `git worktree add -b <type>/<task-id>-<slug> .worktree/<task-id>-<slug> main`. Nothing edited or committed in the main checkout or directly on `main`; `main` is always releasable.
+5. **Commits** on the task's branch: Conventional Commits, `git commit -s`, one per task unless asked otherwise.
+6. **Pull requests:** when the task is done and the checks pass, push and open a **pull request to `main`** (what changed, real test output, rulings, `Closes #<issue>`); the maintainer reviews and merges, with a **merge commit** (not squash) when another branch is stacked on it.
+7. **After a merge:** remove the worktree (`git worktree remove <path>`), delete the local and remote branch, fast-forward `main` in the checkout (`git pull --ff-only`); no merged worktree left behind.
+8. **GitHub project cards are moved by hand** (the board's automations are off). Tasks are issues in the milestone (M0…M4) and on the srctool **Bloom** project (#12):
+   - task started → its card to **In Progress**;
+   - PR opened → the card stays In Progress, the PR says `Closes #<issue>`;
+   - PR merged → the card to **Done**, the issue closed, and its box ticked in the milestone's parent issue (M0 #6, M1 #18, M2 #28, M3 #31, M4 #33), edited with a script rather than shell substitution, since `[ ]` is a glob;
+   - every task of a milestone done → the parent issue closed and its card to **Done**; the next milestone's tasks move from **Backlog** to **Todo**.
 
 ## 4. Testing rules
 
@@ -69,6 +78,6 @@ Before reporting a task done, all checks pass; report real output, failures incl
 
 | | |
 |---|---|
-| Milestone | **M0 Setup** — plan in `plans/M0.md` (draft, waiting for review) |
-| Next | review `plans/M0.md`, then M0-2 (walker and media detection) |
-| Blocked on Croft | the `srctool-sprout` SDK and fake host (Croft L0-4, L0-5) before the sidecar and views can run |
+| Milestone | **M0 Setup** — plan in `plans/M0.md` (approved 2026-12-06) |
+| Next | M0-2 (walker and media detection), then M0-3, M0-4, M0-5 |
+| Croft | plugin API v0 is out (tag `v0.1.0`): the sidecar is on `srctool-sprout`; the views get `@srctool/sprout` and the fake host when M1 needs them |
