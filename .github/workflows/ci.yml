@@ -33,6 +33,15 @@ jobs:
       - run: pnpm exec biome ci .
       - run: pnpm -r build
 
+  licenses:
+    # Dependencies: Apache-2.0, MIT, BSD, ISC, MPL-2.0 only (AGENTS.md §6; policy in deny.toml).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check licenses bans sources
+
   dco:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
