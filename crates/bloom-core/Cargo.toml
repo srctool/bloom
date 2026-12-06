@@ -30,5 +30,18 @@ webp = { version = "0.3.1", default-features = false }
 sha2 = "0.10.9"
 
 [dev-dependencies]
-# Temporary folders for walker tests (MIT OR Apache-2.0).
+# Temporary folders for tests and benchmarks (MIT OR Apache-2.0).
 tempfile = "3.23.0"
+
+[lib]
+# Benchmarks live in `benches/`; the library has no `#[bench]` tests.
+bench = false
+
+[[bench]]
+name = "core"
+harness = false
+
+[[example]]
+name = "gen_large"
+# So `cargo test` checks the generator is deterministic.
+test = true

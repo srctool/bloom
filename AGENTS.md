@@ -66,6 +66,7 @@ Croft's git model applies to every sprout; the wording follows `srctool/croft`'s
 |---|---|
 | Rust checks | `cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace` |
 | TypeScript | `pnpm install`, `pnpm lint`, `pnpm -r build` |
+| Benchmarks | `pnpm gen:large`, then `cargo bench -p bloom-core` |
 | Sync the design docs | `scripts/sync-design-docs.py --src <vault>/projects/bloom` (or set `$BLOOM_DESIGN_DOCS`) |
 | Check they're current | `scripts/sync-design-docs.py --check` |
 
@@ -84,5 +85,5 @@ Before reporting a task done, all checks pass; report real output, failures incl
 | | |
 |---|---|
 | Milestone | **M0 Setup** — plan in `plans/M0.md` (approved 2026-12-06) |
-| Next | M0-4 (thumbnails and cache), then M0-5 |
+| Next | M0-5 in review; then merge `milestone/m0` into `develop` and plan M1 |
 | Croft | plugin API v0 is out (tag `v0.1.0`): the sidecar is on `srctool-sprout`; the views get `@srctool/sprout` and the fake host when M1 needs them |

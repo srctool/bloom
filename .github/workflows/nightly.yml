@@ -1,0 +1,28 @@
+# Slow checks that don't belong on every push: the ignored tests (100k-file walk) and the
+# benchmarks. Scheduled runs use the default branch (`develop`). Timings are reported, not gated:
+# CI machines vary too much (ledger Ruling).
+name: nightly
+
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bench:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --workspace --release -- --include-ignored --nocapture
+      - run: cargo run --release -p bloom-core --example gen_large
+      - run: cargo bench -p bloom-core
