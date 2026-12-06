@@ -51,3 +51,5 @@ One line per state change; `Ruling:` lines record decisions taken while building
 - Ruling: benchmarks are a plain `main` without a benchmark framework — each step runs once and takes seconds, and it adds no dependency — cost if wrong: no statistics or regression tracking.
 - 2026-12-07 — M0-5 done: #40 squash-merged into `milestone/m0`; #5 closed, card Done, ticked in #6.
 - 2026-12-07 — **M0 done.** #6 closed, card Done; M1 tasks (#7–#17) moved from Backlog to Todo. #6's "CI green on `main`" is left unticked: `main` only changes on a release. Next: `milestone/m0` into `develop` on the user's go-ahead.
+- 2026-12-07 — M0 merged into `develop` with a merge commit (#42); `milestone/m0` deleted.
+- 2026-12-07 — `milestone/m1` cut from `develop`; `plans/M1.md` drafted after checking plugin API v0 (tag `v0.1.0`), waiting for review.

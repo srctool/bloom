@@ -84,6 +84,6 @@ Before reporting a task done, all checks pass; report real output, failures incl
 
 | | |
 |---|---|
-| Milestone | **M0 Setup** — done 2026-12-07 (`plans/M0.md`) |
-| Next | M0 is done: merge `milestone/m0` into `develop`, then plan M1 in `plans/M1.md` |
+| Milestone | **M1 Gallery** — plan in `plans/M1.md` (draft, waiting for review); M0 done 2026-12-07 |
+| Next | review `plans/M1.md` and settle its questions Q1–Q6 |
 | Croft | plugin API v0 is out (tag `v0.1.0`): the sidecar is on `srctool-sprout`; the views get `@srctool/sprout` and the fake host when M1 needs them |
