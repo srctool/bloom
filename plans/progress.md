@@ -24,3 +24,9 @@ One line per state change; `Ruling:` lines record decisions taken while building
 - Ruling: new transitive dependencies (`tokio`, `tokio-util`, `futures-util`, `serde`, `serde_json`, `semver`, `bytes` and their dependencies) are MIT or MIT OR Apache-2.0 — `cargo deny check licenses` passes — cost if wrong: replacing a crate.
 - Ruling: the views stay on `tsc` without `@srctool/sprout` or the fake host until M1 — nothing in M0 runs a view — cost if wrong: none.
 - 2026-12-07 — #34, #35 and #36 squash-merged into `milestone/m0`. M0-2 done: #2 closed, card Done, ticked in #6 (by hand: `Closes` only acts on the default branch).
+- 2026-12-07 — M0-3 started (#3 In Progress). `bloom-core::sort`: `NameKey` (FR-3) and `FolderKey` (FR-2). PR open.
+- Ruling: `unicode-normalization` is `(MIT OR Apache-2.0) AND Unicode-3.0`; `deny.toml` allows Unicode-3.0 for that crate too — the design asks for NFC; approved by the user on 2026-12-07 — cost if wrong: names in NFD sort apart. `tinyvec` (Zlib OR Apache-2.0 OR MIT) is used under MIT.
+- Ruling: the stem is compared before the extension — `photo.jpg` should come before `photo 2.jpg` and `photo-edit.jpg` — cost if wrong: the order of some variants.
+- Ruling: case folding is std's uppercase then lowercase, not a case-folding crate, and only ASCII digits count as numbers — no extra dependency for rare cases — cost if wrong: a few non-Latin names out of order.
+- Ruling: no locale collation: after folding, characters compare by code point (`é` after `z`) — the design asks for natural, case-insensitive order only, and collation needs ICU — cost if wrong: add collation, changing the order of accented names.
+- Ruling: folder paths compare folder by folder, so a parent's subtree stays together — FR-2's "parents before children" — cost if wrong: none.

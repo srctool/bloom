@@ -12,7 +12,11 @@ unused-allowed-license = "allow"
 # Unicode-3.0 covers the Unicode data tables in `unicode-ident`, which every proc-macro needs
 # (through `thiserror`, required by AGENTS.md §6). It's a permissive notice-only licence; the
 # exception is for this crate only. Ledger Ruling, 2026-12-06.
-exceptions = [{ crate = "unicode-ident", allow = ["Unicode-3.0"] }]
+# `unicode-normalization` carries the same licence for its NFC tables (natural sort, FR-3).
+exceptions = [
+    { crate = "unicode-ident", allow = ["Unicode-3.0"] },
+    { crate = "unicode-normalization", allow = ["Unicode-3.0"] },
+]
 
 [licenses.private]
 ignore = true
