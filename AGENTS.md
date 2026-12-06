@@ -84,5 +84,5 @@ Before reporting a task done, all checks pass; report real output, failures incl
 | | |
 |---|---|
 | Milestone | **M0 Setup** — plan in `plans/M0.md` (approved 2026-12-06) |
-| Next | M0-3 (natural sort), then M0-4, M0-5 |
+| Next | M0-4 (thumbnails and cache), then M0-5 |
 | Croft | plugin API v0 is out (tag `v0.1.0`): the sidecar is on `srctool-sprout`; the views get `@srctool/sprout` and the fake host when M1 needs them |
