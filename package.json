@@ -11,6 +11,7 @@
     "test": "pnpm -r test",
     "lint": "biome check .",
     "format": "biome format --write .",
+    "gen:large": "cargo run --release -p bloom-core --example gen_large",
     "check": "biome check . && pnpm -r build"
   },
   "devDependencies": {

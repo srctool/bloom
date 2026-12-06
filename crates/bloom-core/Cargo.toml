@@ -12,3 +12,36 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+# Walking with .gitignore support and symlink-loop detection (Unlicense OR MIT; used under MIT).
+ignore = "0.4.35"
+# Error types, as AGENTS.md §6 asks (MIT OR Apache-2.0).
+thiserror = "2.0.17"
+# NFC, so composed and decomposed names sort alike ((MIT OR Apache-2.0) AND Unicode-3.0;
+# the exception is in deny.toml).
+unicode-normalization = "0.1.26"
+# Decoding and resizing, only the formats thumbnails need (MIT OR Apache-2.0).
+image = { version = "0.25.10", default-features = false, features = ["bmp", "gif", "ico", "jpeg", "png", "tga", "tiff", "webp"] }
+# JPEG decoding at 1/2, 1/4 or 1/8 scale, which `image` can't do; it keeps huge photos small
+# in memory (MIT OR Apache-2.0).
+jpeg-decoder = { version = "0.3.2", default-features = false }
+# Lossy WebP; `image` only writes lossless (MIT OR Apache-2.0; libwebp is BSD-3-Clause).
+webp = { version = "0.3.1", default-features = false }
+# Stable cache keys (MIT OR Apache-2.0).
+sha2 = "0.10.9"
+
+[dev-dependencies]
+# Temporary folders for tests and benchmarks (MIT OR Apache-2.0).
+tempfile = "3.23.0"
+
+[lib]
+# Benchmarks live in `benches/`; the library has no `#[bench]` tests.
+bench = false
+
+[[bench]]
+name = "core"
+harness = false
+
+[[example]]
+name = "gen_large"
+# So `cargo test` checks the generator is deterministic.
+test = true
