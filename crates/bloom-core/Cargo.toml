@@ -16,6 +16,9 @@ workspace = true
 ignore = "0.4.35"
 # Error types, as AGENTS.md §6 asks (MIT OR Apache-2.0).
 thiserror = "2.0.17"
+# NFC, so composed and decomposed names sort alike ((MIT OR Apache-2.0) AND Unicode-3.0;
+# the exception is in deny.toml).
+unicode-normalization = "0.1.26"
 
 [dev-dependencies]
 # Temporary folders for walker tests (MIT OR Apache-2.0).
