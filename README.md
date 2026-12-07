@@ -22,3 +22,16 @@ Bloom is [Croft](https://github.com/srctool/croft)'s media sprout. It opens any 
 ## License
 
 [MPL-2.0](LICENSE). The names and icons are covered by [`TRADEMARKS.md`](TRADEMARKS.md).
+
+## Running the views in Croft's fake host
+
+```bash
+cargo install --locked --git https://github.com/srctool/croft --tag v0.1.0 sprout-cli
+mkdir -p ~/.croft-dev-assets
+curl -L https://github.com/srctool/croft/releases/download/v0.1.0/sprout-dev-assets-0.1.0.tgz | tar xz -C ~/.croft-dev-assets
+pnpm install && pnpm -r build
+mkdir -p bin && cargo build -p bloom-sidecar && cp target/debug/bloom-sidecar bin/
+sprout dev --browser . --assets ~/.croft-dev-assets
+```
+
+The fake host can't yet pass a view's calls to the sidecar (`plans/progress.md`).
