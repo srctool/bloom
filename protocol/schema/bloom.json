@@ -184,6 +184,20 @@
         }
       }
     },
+    "FilterEvent": {
+      "description": "View to view (the topic srctool.bloom.filter): the grid tells the folders list what it's filtered by.",
+      "type": "object",
+      "required": ["filter", "nameFilter"],
+      "additionalProperties": false,
+      "properties": {
+        "filter": {
+          "enum": ["all", "images", "videos", "audio"]
+        },
+        "nameFilter": {
+          "type": "string"
+        }
+      }
+    },
     "ThumbsParams": {
       "type": "object",
       "required": ["indexId", "ids", "size"],

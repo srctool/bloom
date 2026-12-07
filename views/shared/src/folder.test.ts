@@ -88,3 +88,53 @@ test("FR-1 a sidecar that can't open the folder is reported", async () => {
   await followFolder(fakeHost(), fakeSidecar({}), (state) => states.push(state));
   assert.equal(states.at(-1)?.kind, "failed");
 });
+
+test("FR-7 a filter opens its own index and what was meant for the old one is dropped", async () => {
+  const host = fakeHost();
+  const asked: unknown[] = [];
+  const states: FolderState[] = [];
+  const sidecar = fakeSidecar({
+    "bloom.open": (params) => {
+      asked.push(params);
+      const { filter } = params as { filter: string };
+      const total = filter === "videos" ? 1 : 3;
+      return { indexId: filter === "videos" ? "1.1" : "1", sections: [], total };
+    },
+  });
+  const following = await followFolder(host, sidecar, (state) => states.push(state));
+  await following.query({ filter: "videos", nameFilter: "a" });
+  assert.deepEqual(asked.at(-1), { root: "", filter: "videos", nameFilter: "a" });
+  assert.deepEqual(states.at(-1), { kind: "walking", indexId: "1.1", sections: [], total: 1 });
+
+  const shown = states.length;
+  host.publish(PROGRESS_TOPIC, { indexId: "1", found: 3, done: true });
+  await settle();
+  assert.equal(states.length, shown);
+  host.publish(PROGRESS_TOPIC, { indexId: "1.1", found: 1, done: true });
+  await settle();
+  assert.equal(states.at(-1)?.kind, "ready");
+  assert.deepEqual(host.subscribed.length, 1, "one subscription for every filter");
+});
+
+test("FR-7 an answer for a filter that has been replaced is not shown", async () => {
+  const states: FolderState[] = [];
+  const answers: ((value: unknown) => void)[] = [];
+  let calls = 0;
+  const sidecar = fakeSidecar({
+    "bloom.open": () => {
+      calls++;
+      if (calls === 1) return { indexId: "1", sections: [], total: 3 };
+      return new Promise((resolve) => answers.push(resolve));
+    },
+  });
+  const following = await followFolder(fakeHost(), sidecar, (state) => states.push(state));
+  const first = following.query({ filter: "all", nameFilter: "a" });
+  const second = following.query({ filter: "all", nameFilter: "ab" });
+  await settle();
+  answers[1]?.({ indexId: "1.2", sections: [], total: 1 });
+  await second;
+  answers[0]?.({ indexId: "1.1", sections: [], total: 2 });
+  await first;
+  const last = states.at(-1);
+  assert.equal(last?.kind === "failed" ? "" : last?.indexId, "1.2");
+});

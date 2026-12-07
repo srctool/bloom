@@ -83,6 +83,11 @@ export interface IndexProgress {
 export interface JumpEvent {
   section: string;
 }
+/** View to view: the grid tells the folders list what it's filtered by. */
+export interface FilterEvent {
+  filter: Filter;
+  nameFilter: string;
+}
 export interface ThumbsParams {
   indexId: string;
   ids: string[];

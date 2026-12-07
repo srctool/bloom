@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (C) 2026 Bloom contributors
 
+import type { FilterEvent } from "@srctool/bloom-protocol";
 /** The gallery view: connects the grid to Croft and the sidecar. */
 import {
   commandSidecar,
   connectView,
+  EVERYTHING,
   followFolder,
   GridWindow,
   onJump,
+  sendFilter,
   thumbLoader,
 } from "@srctool/bloom-shared";
 
@@ -42,16 +45,26 @@ croft.ready.then(async () => {
     gallery.jump(section).catch((error: unknown) => console.error(error));
   });
 
-  let total = -1;
-  await followFolder(croft, sidecar, (folder) => {
+  let shown = "";
+  const following = followFolder(croft, sidecar, (folder) => {
     gallery.folder = folder;
     if (folder.kind === "failed") return;
     grid.open(folder.indexId);
-    // New files shift the positions after them.
-    if (folder.total !== total) {
-      total = folder.total;
+    // New files shift the positions after them, and another filter changes them all.
+    const now = `${folder.indexId}:${folder.total}`;
+    if (now !== shown) {
+      shown = now;
       grid.moved();
       gallery.invalidate();
     }
   });
+  const report = (error: unknown) => console.error(error);
+  gallery.addEventListener("bloom-filter", (event) => {
+    const query = (event as CustomEvent<FilterEvent>).detail;
+    following.then((folder) => folder.query(query)).catch(report);
+    sendFilter(croft, query).catch(report);
+  });
+  // A reloaded grid starts unfiltered, so the folders list must too.
+  await sendFilter(croft, EVERYTHING);
+  await following;
 });

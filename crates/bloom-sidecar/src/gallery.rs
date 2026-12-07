@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
-use bloom_core::index::{Index, Item, ItemId};
+use bloom_core::index::{Index, Item, ItemId, Query};
 use bloom_core::walk::{MediaKind, WalkEvent, WalkOptions, walk_with};
 use croft_protocol::{ErrorCode, RpcError};
 use serde::{Deserialize, Serialize};
@@ -26,6 +26,9 @@ const PROGRESS_TOPIC: &str = "srctool.bloom.index.progress";
 const PROGRESS_EVERY: Duration = Duration::from_millis(100);
 /// Most items one `bloom.items` returns, well inside the 16 MiB frame limit.
 const MAX_ITEMS: usize = 1000;
+/// Filtered indexes kept besides the whole one, the least recently asked for dropped first:
+/// typing a name filter makes one per pause.
+const MAX_FILTERS: usize = 4;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -111,6 +114,75 @@ struct Open {
     index: Mutex<Index>,
     /// Set when another folder replaces this one; its walk stops.
     replaced: AtomicBool,
+    walked: AtomicBool,
+    filters: Mutex<Filters>,
+}
+
+/// The filtered indexes of the open folder. Each has its own id, so one view filtering doesn't
+/// change what another reads.
+#[derive(Default)]
+struct Filters {
+    next: u64,
+    /// Least recently asked for first.
+    kept: Vec<(String, Query)>,
+}
+
+impl Open {
+    fn id_for(&self, query: &Query) -> String {
+        if query.is_all() {
+            return self.id.clone();
+        }
+        let mut filters = lock(&self.filters);
+        let entry = match filters.kept.iter().position(|(_, kept)| kept == query) {
+            Some(at) => filters.kept.remove(at),
+            None => {
+                filters.next += 1;
+                (format!("{}.{}", self.id, filters.next), query.clone())
+            }
+        };
+        let id = entry.0.clone();
+        filters.kept.push(entry);
+        if filters.kept.len() > MAX_FILTERS {
+            filters.kept.remove(0);
+        }
+        id
+    }
+
+    fn query_of(&self, index_id: &str) -> Option<Query> {
+        if index_id == self.id {
+            return Some(Query::default());
+        }
+        let filters = lock(&self.filters);
+        let found = filters.kept.iter().find(|(id, _)| id == index_id);
+        found.map(|(_, query)| query.clone())
+    }
+
+    fn progress(&self, index_id: &str, query: &Query, done: bool) -> Value {
+        let found = lock(&self.index).len_matching(query);
+        json!({ "indexId": index_id, "found": found, "done": done })
+    }
+}
+
+fn query(filter: Option<&str>, name: Option<&str>) -> Result<Query, RpcError> {
+    let kind = match filter {
+        None | Some("all") => None,
+        Some("images") => Some(MediaKind::Image),
+        Some("videos") => Some(MediaKind::Video),
+        Some("audio") => Some(MediaKind::Audio),
+        Some(other) => {
+            return Err(error(
+                ErrorCode::InvalidParams,
+                format!("There's no filter {other}."),
+            ));
+        }
+    };
+    Ok(Query::new(kind, name.unwrap_or_default()))
+}
+
+async fn publish(ctx: &Context, payload: Value) {
+    let event = json!({ "topic": PROGRESS_TOPIC, "payload": payload });
+    // Progress is advisory: a host that refuses it doesn't stop anything.
+    let _: Result<Value, RpcError> = ctx.client.call("events.publish", &event).await;
 }
 
 #[derive(Default)]
@@ -187,14 +259,7 @@ impl Gallery {
         params: OpenParams,
         replaced: impl FnOnce(),
     ) -> Result<OpenResult, RpcError> {
-        let filtered = params.filter.as_deref().is_some_and(|f| f != "all")
-            || params.name_filter.is_some_and(|name| !name.is_empty());
-        if filtered {
-            return Err(error(
-                ErrorCode::NotAvailable,
-                "Filters aren't available yet.",
-            ));
-        }
+        let query = query(params.filter.as_deref(), params.name_filter.as_deref())?;
         let root = self.folder(&params.root)?;
         let mut state = lock(&self.state);
         let open = match &state.current {
@@ -210,30 +275,40 @@ impl Gallery {
                     index: Mutex::new(Index::new(&root)),
                     root,
                     replaced: AtomicBool::new(false),
+                    walked: AtomicBool::new(false),
+                    filters: Mutex::default(),
                 });
-                start_walk(ctx, open.clone());
+                start_walk(ctx.clone(), open.clone());
                 state.current = Some(open.clone());
                 open
             }
         };
+        // Kept before `walked` is read, so a walk ending now reports to this id either here or
+        // from its own thread.
+        let index_id = open.id_for(&query);
+        if open.walked.load(Ordering::SeqCst) {
+            // Whoever opens now was too late for the walk's last event.
+            let done = open.progress(&index_id, &query, true);
+            tokio::spawn(async move { publish(&ctx, done).await });
+        }
         let index = lock(&open.index);
         Ok(OpenResult {
-            index_id: open.id.clone(),
+            index_id,
             sections: index
-                .sections()
+                .sections_matching(&query)
                 .into_iter()
                 .map(|s| Section {
                     path: s.path,
                     count: s.count,
                 })
                 .collect(),
-            total: index.len(),
+            total: index.len_matching(&query),
         })
     }
 
     /// Where the files of `ids` are; `None` for an id the index doesn't hold.
     pub fn paths(&self, index_id: &str, ids: &[ItemId]) -> Result<Vec<Option<PathBuf>>, RpcError> {
-        let open = self.current(index_id)?;
+        let (open, _) = self.current(index_id)?;
         let index = lock(&open.index);
         Ok(ids
             .iter()
@@ -241,18 +316,19 @@ impl Gallery {
             .collect())
     }
 
-    fn current(&self, index_id: &str) -> Result<Arc<Open>, RpcError> {
+    /// The open folder and the filter that `index_id` names.
+    fn current(&self, index_id: &str) -> Result<(Arc<Open>, Query), RpcError> {
         lock(&self.state)
             .current
             .clone()
-            .filter(|open| open.id == index_id)
+            .and_then(|open| open.query_of(index_id).map(|query| (open, query)))
             .ok_or_else(|| error(ErrorCode::NotFound, "That index isn't open."))
     }
 
     pub fn items(&self, params: ItemsParams) -> Result<ItemsResult, RpcError> {
-        let open = self.current(&params.index_id)?;
+        let (open, query) = self.current(&params.index_id)?;
         let items = lock(&open.index)
-            .items(params.from, params.count.min(MAX_ITEMS))
+            .items_matching(&query, params.from, params.count.min(MAX_ITEMS))
             .into_iter()
             .map(WireItem::from)
             .collect();
@@ -260,9 +336,9 @@ impl Gallery {
     }
 
     pub fn position(&self, params: PositionParams) -> Result<PositionResult, RpcError> {
-        let open = self.current(&params.index_id)?;
+        let (open, query) = self.current(&params.index_id)?;
         let index = lock(&open.index)
-            .position(&ItemId::from(params.id))
+            .position_matching(&query, &ItemId::from(params.id))
             .ok_or_else(|| error(ErrorCode::NotFound, "That item isn't in the index."))?;
         Ok(PositionResult { index })
     }
@@ -273,15 +349,16 @@ fn start_walk(ctx: Context, open: Arc<Open>) {
     let (progress, mut published) = mpsc::unbounded_channel::<Value>();
     tokio::spawn(async move {
         while let Some(payload) = published.recv().await {
-            let event = json!({ "topic": PROGRESS_TOPIC, "payload": payload });
-            // Progress is advisory: a host that refuses it doesn't stop the walk.
-            let _: Result<Value, RpcError> = ctx.client.call("events.publish", &event).await;
+            publish(&ctx, payload).await;
         }
     });
     std::thread::spawn(move || {
         let report = |done: bool| {
-            let found = lock(&open.index).len();
-            let _ = progress.send(json!({ "indexId": open.id, "found": found, "done": done }));
+            let mut ids = vec![(open.id.clone(), Query::default())];
+            ids.extend(lock(&open.filters).kept.iter().cloned());
+            for (id, query) in ids {
+                let _ = progress.send(open.progress(&id, &query, done));
+            }
         };
         let mut last = Instant::now();
         let walked = walk_with(&open.root, &WalkOptions::default(), |event| {
@@ -304,6 +381,7 @@ fn start_walk(ctx: Context, open: Arc<Open>) {
             eprintln!("bloom-sidecar: {failed}");
         }
         if !open.replaced.load(Ordering::Relaxed) {
+            open.walked.store(true, Ordering::SeqCst);
             report(true);
         }
     });

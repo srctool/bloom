@@ -4,7 +4,14 @@
 /** What Bloom's views share: the connection to Croft and the way to the sidecar. */
 export { connectView, type ViewClient } from "@srctool/sprout";
 export { type EventHost, subscribe } from "./events.js";
-export { type FolderState, followFolder, PROGRESS_TOPIC } from "./folder.js";
+export {
+  EVERYTHING,
+  emptyMessage,
+  FILTER_TOPIC,
+  onFilter,
+  sendFilter,
+} from "./filter.js";
+export { type FolderState, type Following, followFolder, PROGRESS_TOPIC } from "./folder.js";
 export { folderName, JUMP_TOPIC, jumpTarget, onJump, sendJump } from "./jump.js";
 export {
   columnsFor,

@@ -191,13 +191,92 @@ async fn fr1_unknown_indexes_and_items_are_not_found() {
 }
 
 #[tokio::test]
-async fn fr1_without_a_project_folder_or_with_a_filter_it_says_so() {
+async fn fr1_without_a_project_folder_it_says_so() {
     let mut host = ready(Config::default()).await;
     let response = host.execute("bloom.open", json!({ "root": "" })).await;
     assert_eq!(code(response), -32004);
+}
 
+/// Opens with a filter and returns the answer.
+async fn open_filtered(host: &mut Host, filter: &str, name: &str) -> Value {
+    let params = json!({ "root": "", "filter": filter, "nameFilter": name });
+    assert_matches("OpenParams", &params);
+    result("OpenResult", host.execute("bloom.open", params).await)
+}
+
+async fn names(host: &mut Host, index_id: &Value) -> Vec<String> {
+    let params = json!({ "indexId": index_id, "from": 0, "count": 10 });
+    let page = result("ItemsResult", host.execute("bloom.items", params).await);
+    page["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["name"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[tokio::test]
+async fn fr7_a_filter_is_an_index_of_its_own_beside_the_whole_one() {
     let dir = project();
     let mut host = ready(config(&dir)).await;
-    let filtered = json!({ "root": "", "filter": "videos" });
-    assert_eq!(code(host.execute("bloom.open", filtered).await), -32004);
+    let whole = json!(open(&mut host, "").await);
+
+    let videos = open_filtered(&mut host, "videos", "").await;
+    assert_ne!(videos["indexId"], whole);
+    assert_eq!(videos["total"], json!(1));
+    assert_eq!(videos["sections"], json!([{ "path": "clips", "count": 1 }]));
+    assert_eq!(names(&mut host, &videos["indexId"]).await, ["a.mp4"]);
+    // The whole one still answers, for a view that didn't ask for a filter.
+    assert_eq!(names(&mut host, &whole).await.len(), 4);
+
+    // The same filter again is the same index, so the grid and the folders list share it.
+    let again = open_filtered(&mut host, "videos", "").await;
+    assert_eq!(again["indexId"], videos["indexId"]);
+    let all = open_filtered(&mut host, "all", "").await;
+    assert_eq!(all["indexId"], whole);
+
+    let named = open_filtered(&mut host, "images", "IMG1").await;
+    assert_eq!(names(&mut host, &named["indexId"]).await, ["img10.png"]);
+    let params = json!({ "indexId": named["indexId"], "from": 0, "count": 1 });
+    let page = result("ItemsResult", host.execute("bloom.items", params).await);
+    let params = json!({ "indexId": named["indexId"], "id": page["items"][0]["id"] });
+    let found = result(
+        "PositionResult",
+        host.execute("bloom.position", params).await,
+    );
+    assert_eq!(found["index"], json!(0));
+}
+
+#[tokio::test]
+async fn fr1_opening_after_the_walk_ended_says_it_is_done() {
+    let dir = project();
+    let mut host = ready(config(&dir)).await;
+    open(&mut host, "").await;
+    // A view that loads or reloads now, or sets a filter, would otherwise wait for ever.
+    for (filter, found) in [("all", 4), ("images", 2)] {
+        host.events.clear();
+        let opened = open_filtered(&mut host, filter, "").await;
+        let done = host
+            .wait_for(|p| p["indexId"] == opened["indexId"] && p["done"] == json!(true))
+            .await;
+        assert_matches("IndexProgress", &done);
+        assert_eq!(done["found"], json!(found));
+    }
+}
+
+#[tokio::test]
+async fn fr7_old_filters_are_forgotten_and_unknown_ones_refused() {
+    let dir = project();
+    let mut host = ready(config(&dir)).await;
+    open(&mut host, "").await;
+
+    let first = open_filtered(&mut host, "all", "a").await;
+    for name in ["b", "c", "d", "e"] {
+        open_filtered(&mut host, "all", name).await;
+    }
+    let params = json!({ "indexId": first["indexId"], "from": 0, "count": 1 });
+    assert_eq!(code(host.execute("bloom.items", params).await), -32002);
+
+    let unknown = json!({ "root": "", "filter": "gifs" });
+    assert_eq!(code(host.execute("bloom.open", unknown).await), -32602);
 }

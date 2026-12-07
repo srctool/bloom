@@ -17,7 +17,7 @@ use std::time::SystemTime;
 
 use sha2::{Digest, Sha256};
 
-use crate::sort::{FolderKey, NameKey};
+use crate::sort::{FolderKey, NameKey, fold};
 use crate::walk::{MediaFile, MediaKind, WalkIssue};
 
 /// 32 hex characters.
@@ -65,6 +65,32 @@ pub struct Section {
     /// Something in this folder can't be read (`bloom-walk-permission-denied`); the header
     /// shows a notice. Such a section may be empty.
     pub unreadable: bool,
+}
+
+/// Which items a filtered grid shows (FR-7). The default shows everything.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Query {
+    kind: Option<MediaKind>,
+    /// Folded, to be looked for in folded file names.
+    name: String,
+}
+
+impl Query {
+    pub fn new(kind: Option<MediaKind>, name: &str) -> Self {
+        Self {
+            kind,
+            name: fold(name).collect(),
+        }
+    }
+
+    pub fn is_all(&self) -> bool {
+        self.kind.is_none() && self.name.is_empty()
+    }
+
+    fn matches(&self, item: &Item) -> bool {
+        self.kind.is_none_or(|kind| kind == item.kind)
+            && (self.name.is_empty() || fold(&item.name).collect::<String>().contains(&self.name))
+    }
 }
 
 /// The folder as the views see it: `/` on every OS.
@@ -190,6 +216,55 @@ impl Index {
             }
         }
         found
+    }
+
+    /// [`Self::sections`] of what matches: counts are of matches, and folders without one are
+    /// left out, notices included.
+    pub fn sections_matching(&self, query: &Query) -> Vec<Section> {
+        if query.is_all() {
+            return self.sections();
+        }
+        self.sections
+            .iter()
+            .filter_map(|(key, items)| {
+                let count = items.values().filter(|item| query.matches(item)).count();
+                (count > 0).then(|| Section {
+                    path: section_path(&key.1),
+                    count,
+                    unreadable: self.unreadable.contains(key),
+                })
+            })
+            .collect()
+    }
+
+    pub fn len_matching(&self, query: &Query) -> usize {
+        if query.is_all() {
+            return self.len();
+        }
+        self.matching(query).count()
+    }
+
+    /// [`Self::items`] among what matches, in the same order.
+    pub fn items_matching(&self, query: &Query, from: usize, count: usize) -> Vec<&Item> {
+        if query.is_all() {
+            return self.items(from, count);
+        }
+        self.matching(query).skip(from).take(count).collect()
+    }
+
+    /// [`Self::position`] among what matches; `None` for an item that doesn't.
+    pub fn position_matching(&self, query: &Query, id: &ItemId) -> Option<usize> {
+        if query.is_all() {
+            return self.position(id);
+        }
+        self.matching(query).position(|item| item.id == *id)
+    }
+
+    fn matching<'s>(&'s self, query: &Query) -> impl Iterator<Item = &'s Item> {
+        self.sections
+            .values()
+            .flat_map(BTreeMap::values)
+            .filter(|item| query.matches(item))
     }
 
     /// The item's place in grid order (`bloom.position`).

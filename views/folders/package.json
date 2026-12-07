@@ -9,6 +9,7 @@
     "build": "tsc -p tsconfig.json --noEmit && vite build"
   },
   "dependencies": {
+    "@srctool/bloom-protocol": "workspace:*",
     "@srctool/bloom-shared": "workspace:*",
     "lit": "^3.3.3"
   },

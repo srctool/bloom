@@ -5,7 +5,8 @@
  * The folders list (B2, FR-6): every section with its count, in the grid's order. It shows state
  * and reports which folder was chosen; telling the grid is `main.ts`'s job.
  */
-import { type FolderState, folderName } from "@srctool/bloom-shared";
+import type { FilterEvent } from "@srctool/bloom-protocol";
+import { EVERYTHING, emptyMessage, type FolderState, folderName } from "@srctool/bloom-shared";
 import { css, html, LitElement, nothing } from "lit";
 
 /** Fired when a folder is chosen. */
@@ -16,6 +17,7 @@ export interface JumpDetail {
 export class BloomFolders extends LitElement {
   static override properties = {
     folder: { attribute: false },
+    query: { attribute: false },
     current: { state: true },
   };
 
@@ -64,11 +66,14 @@ export class BloomFolders extends LitElement {
   `;
 
   declare folder: FolderState | undefined;
+  /** What the counts are filtered by, as the grid is. */
+  declare query: FilterEvent;
   declare private current: string | undefined;
 
   constructor() {
     super();
     this.folder = undefined;
+    this.query = EVERYTHING;
     this.current = undefined;
   }
 
@@ -83,9 +88,7 @@ export class BloomFolders extends LitElement {
     if (!folder) return "Connecting to Croft…";
     if (folder.kind === "failed") return `Bloom couldn't open this folder. ${folder.message}`;
     if (folder.sections.length > 0) return undefined;
-    return folder.kind === "walking"
-      ? "Looking for folders…"
-      : "No images or videos in this folder.";
+    return folder.kind === "walking" ? "Looking for folders…" : emptyMessage(this.query);
   }
 
   override render() {
