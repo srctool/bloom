@@ -4,7 +4,7 @@
 import { css, html, LitElement } from "lit";
 
 export class BloomGallery extends LitElement {
-  static override properties = { connected: { type: Boolean } };
+  static override properties = { connected: { type: Boolean }, sidecar: { type: String } };
 
   static override styles = css`
     :host {
@@ -15,14 +15,24 @@ export class BloomGallery extends LitElement {
   `;
 
   declare connected: boolean;
+  declare sidecar: "waiting" | "answers" | "silent";
 
   constructor() {
     super();
     this.connected = false;
+    this.sidecar = "waiting";
   }
 
   override render() {
-    return html`<p role="status">${this.connected ? "Bloom is connected to Croft." : "Connecting to Croft…"}</p>`;
+    const sidecar = {
+      waiting: "",
+      answers: " Its sidecar answers.",
+      silent: " Its sidecar doesn't answer.",
+    }[this.sidecar];
+    const status = this.connected
+      ? `Bloom is connected to Croft.${sidecar}`
+      : "Connecting to Croft…";
+    return html`<p role="status">${status}</p>`;
   }
 }
 

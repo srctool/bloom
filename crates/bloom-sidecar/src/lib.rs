@@ -4,13 +4,34 @@
 //! Bloom's sidecar: answers JSON-RPC from Croft over stdio through the `srctool-sprout` SDK and
 //! calls `bloom-core`. Methods: `docs/design/03 - Protocol.md`.
 //!
-//! Until M1-1 adds `bloom.open` and the rest, it only answers the plugin API's handshake and
-//! shutdown, so CI notices as soon as a Croft change breaks the sidecar.
+//! Plugin API v0 doesn't define how a view calls its own sidecar. Until it does, each method is a
+//! command declared in `sprout.toml`, which the host passes on as `commands.execute`.
 
-use srctool_sprout::Sprout;
+use croft_protocol::generated::CommandsExecuteParams;
+use croft_protocol::{ErrorCode, RpcError};
+use serde_json::Value;
+use srctool_sprout::{Context, Sprout};
+
+/// The methods the sidecar serves, each declared under `[[contributes.commands]]`.
+pub const COMMANDS: &[&str] = &["bloom.open"];
 
 /// The sidecar with every method Bloom serves. A function, not `main`, so tests can serve it
 /// over an in-memory pipe.
 pub fn sprout() -> Sprout {
-    Sprout::new()
+    Sprout::new().method("commands.execute", execute)
+}
+
+async fn execute(_ctx: Context, params: CommandsExecuteParams) -> Result<Value, RpcError> {
+    let command: &str = &params.id;
+    // `bloom.open` is declared already, because the system action names it; it does its work
+    // from M1-1 on.
+    let code = if COMMANDS.contains(&command) {
+        ErrorCode::NotAvailable
+    } else {
+        ErrorCode::MethodNotFound
+    };
+    Err(RpcError::with_message(
+        code,
+        format!("Bloom doesn't serve {command} yet."),
+    ))
 }
