@@ -50,7 +50,7 @@ test("FR-1 the count follows the walk and ends with the folders", async () => {
   assert.deepEqual(states, [
     { kind: "walking", found: 0 },
     { kind: "walking", found: 2 },
-    { kind: "ready", total: 3, folders: 1 },
+    { kind: "ready", total: 3, folders: 1, indexId: "1" },
   ]);
 });
 
@@ -70,7 +70,7 @@ test("FR-1 progress that arrives before the answer is not lost", async () => {
   });
   await followFolder(host, sidecar, (state) => states.push(state));
   await settle();
-  assert.deepEqual(states.at(-1), { kind: "ready", total: 5, folders: 1 });
+  assert.deepEqual(states.at(-1), { kind: "ready", total: 5, folders: 1, indexId: "1" });
 });
 
 test("FR-1 a sidecar that can't open the folder is reported", async () => {

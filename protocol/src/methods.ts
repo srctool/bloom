@@ -79,3 +79,22 @@ export interface IndexProgress {
   found: number;
   done: boolean;
 }
+export interface ThumbsParams {
+  indexId: string;
+  ids: string[];
+  size: number;
+}
+export interface ThumbsResult {
+  streamId: string;
+}
+export interface Thumb {
+  id: string;
+  /** Base64; absent when `error` is set. */
+  webp?: string;
+  error?: "bloom-thumb-decode-failed";
+}
+export interface ThumbsEvent {
+  streamId: string;
+  thumbs: Thumb[];
+  done: boolean;
+}

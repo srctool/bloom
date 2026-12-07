@@ -12,8 +12,12 @@
           "description": "A folder inside the project, relative to it; empty for the project.",
           "type": "string"
         },
-        "filter": { "enum": ["all", "images", "videos", "audio"] },
-        "nameFilter": { "type": "string" }
+        "filter": {
+          "enum": ["all", "images", "videos", "audio"]
+        },
+        "nameFilter": {
+          "type": "string"
+        }
       }
     },
     "OpenResult": {
@@ -21,9 +25,20 @@
       "required": ["indexId", "sections", "total"],
       "additionalProperties": false,
       "properties": {
-        "indexId": { "type": "string", "minLength": 1 },
-        "sections": { "type": "array", "items": { "$ref": "#/definitions/Section" } },
-        "total": { "type": "integer", "minimum": 0 }
+        "indexId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sections": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Section"
+          }
+        },
+        "total": {
+          "type": "integer",
+          "minimum": 0
+        }
       }
     },
     "Section": {
@@ -31,8 +46,13 @@
       "required": ["path", "count"],
       "additionalProperties": false,
       "properties": {
-        "path": { "type": "string" },
-        "count": { "type": "integer", "minimum": 0 }
+        "path": {
+          "type": "string"
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 0
+        }
       }
     },
     "ItemsParams": {
@@ -40,31 +60,72 @@
       "required": ["indexId", "from", "count"],
       "additionalProperties": false,
       "properties": {
-        "indexId": { "type": "string", "minLength": 1 },
-        "from": { "type": "integer", "minimum": 0 },
-        "count": { "type": "integer", "minimum": 0 }
+        "indexId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "from": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 0
+        }
       }
     },
     "ItemsResult": {
       "type": "object",
       "required": ["items"],
       "additionalProperties": false,
-      "properties": { "items": { "type": "array", "items": { "$ref": "#/definitions/Item" } } }
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Item"
+          }
+        }
+      }
     },
     "Item": {
       "type": "object",
       "required": ["id", "section", "name", "kind", "size", "mtime"],
       "additionalProperties": false,
       "properties": {
-        "id": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
-        "section": { "type": "string" },
-        "name": { "type": "string", "minLength": 1 },
-        "kind": { "enum": ["image", "video", "audio"] },
-        "width": { "type": "integer", "minimum": 0 },
-        "height": { "type": "integer", "minimum": 0 },
-        "durationMs": { "type": "integer", "minimum": 0 },
-        "size": { "type": "integer", "minimum": 0 },
-        "mtime": { "description": "Milliseconds since 1970; 0 if unknown.", "type": "integer" }
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{32}$"
+        },
+        "section": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "enum": ["image", "video", "audio"]
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "durationMs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "mtime": {
+          "description": "Milliseconds since 1970; 0 if unknown.",
+          "type": "integer"
+        }
       }
     },
     "PositionParams": {
@@ -72,25 +133,142 @@
       "required": ["indexId", "id"],
       "additionalProperties": false,
       "properties": {
-        "indexId": { "type": "string", "minLength": 1 },
-        "id": { "type": "string", "minLength": 1 }
+        "indexId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        }
       }
     },
     "PositionResult": {
       "type": "object",
       "required": ["index"],
       "additionalProperties": false,
-      "properties": { "index": { "type": "integer", "minimum": 0 } }
+      "properties": {
+        "index": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
     },
     "IndexProgress": {
       "type": "object",
       "required": ["indexId", "found", "done"],
       "additionalProperties": false,
       "properties": {
-        "indexId": { "type": "string", "minLength": 1 },
-        "found": { "type": "integer", "minimum": 0 },
-        "done": { "type": "boolean" }
+        "indexId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "found": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "done": {
+          "type": "boolean"
+        }
       }
+    },
+    "ThumbsParams": {
+      "type": "object",
+      "required": ["indexId", "ids", "size"],
+      "additionalProperties": false,
+      "properties": {
+        "indexId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ids": {
+          "description": "Most wanted first.",
+          "type": "array",
+          "maxItems": 500,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5
+        }
+      }
+    },
+    "ThumbsResult": {
+      "type": "object",
+      "required": ["streamId"],
+      "additionalProperties": false,
+      "properties": {
+        "streamId": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "ThumbsCancelParams": {
+      "type": "object",
+      "required": ["streamId"],
+      "additionalProperties": false,
+      "properties": {
+        "streamId": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "ThumbsCancelResult": {
+      "type": "object",
+      "additionalProperties": false
+    },
+    "ThumbsEvent": {
+      "description": "Interim delivery of a thumbnail stream until the host serves `streams`.",
+      "type": "object",
+      "required": ["streamId", "thumbs", "done"],
+      "additionalProperties": false,
+      "properties": {
+        "streamId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "thumbs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Thumb"
+          }
+        },
+        "done": {
+          "type": "boolean"
+        }
+      }
+    },
+    "Thumb": {
+      "type": "object",
+      "required": ["id"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "webp": {
+          "description": "Base64.",
+          "type": "string"
+        },
+        "error": {
+          "enum": ["bloom-thumb-decode-failed"]
+        }
+      },
+      "oneOf": [
+        {
+          "required": ["webp"]
+        },
+        {
+          "required": ["error"]
+        }
+      ]
     }
   }
 }
