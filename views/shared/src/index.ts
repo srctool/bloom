@@ -5,6 +5,16 @@
 export { connectView, type ViewClient } from "@srctool/sprout";
 export { type EventHost, subscribe } from "./events.js";
 export { type FolderState, followFolder, PROGRESS_TOPIC } from "./folder.js";
+export {
+  columnsFor,
+  type Direction,
+  layout,
+  move,
+  positionsIn,
+  type Row,
+  rowOf,
+  TILE_SIZES,
+} from "./layout.js";
 export { commandSidecar, fakeSidecar, type Host, type Sidecar } from "./sidecar.js";
 export {
   type Show,
@@ -13,3 +23,4 @@ export {
   type ThumbStream,
   thumbLoader,
 } from "./thumbs.js";
+export { GridWindow, KEEP_THUMBS } from "./window.js";

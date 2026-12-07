@@ -34,4 +34,4 @@ mkdir -p bin && cargo build -p bloom-sidecar && cp target/debug/bloom-sidecar bi
 BLOOM_DEV_PROJECT="$PWD/tests/fixtures/media" sprout dev --browser . --assets ~/.croft-dev-assets
 ```
 
-The view says how many media files the sidecar found in `BLOOM_DEV_PROJECT`: plugin API v0 can't yet tell a sidecar the project's folder.
+The grid shows the media the sidecar finds in `BLOOM_DEV_PROJECT`: plugin API v0 can't yet tell a sidecar the project's folder.
