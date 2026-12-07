@@ -17,6 +17,8 @@ keepAlive = false
 id = "gallery"
 required = true
 memory = { views = "100MB", sidecar = "60MB" }
+# Reading the project only. Rename and Move to Trash get write access in M1-11.
+permissions = { fs = { read = ["project"] } }
 
 [[parts]]
 id = "viewer"
@@ -30,15 +32,22 @@ id = "formats"            # any format through FFmpeg (BL-5)
 memory = { sidecar = "40MB" }
 permissions = { process = ["ffmpeg", "ffprobe"], network = ["github.com", "objects.githubusercontent.com"] }
 
+[[contributes.views]]
+id = "gallery"
+part = "gallery"
+area = "main"
+title = "Bloom"
+entry = "views/gallery/dist/index.html"
+
 [[contributes.openers]]
+part = "gallery"
 files = ["image/*", "video/*", "audio/*", "*.heic", "*.cr2", "*.cr3", "*.nef", "*.arw", "*.dng", "*.psd", "*.jxl", "*.exr", "*.mkv", "*.avi", "*.flac", "*.opus"]
 
 [[contributes.systemActions]]
 id = "openInBloom"
+part = "gallery"
 title = "Open in Bloom"
 command = "bloom.open"
 matches = ["folder", "image/*", "video/*", "audio/*"]
 runs = "window"
 
-[permissions]
-fs = ["project:read"]

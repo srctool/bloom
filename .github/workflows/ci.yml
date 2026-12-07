@@ -32,6 +32,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec biome ci .
       - run: pnpm -r build
+      - run: pnpm -r test
 
   licenses:
     # Dependencies: Apache-2.0, MIT, BSD, ISC, MPL-2.0 only (AGENTS.md §6; policy in deny.toml).
@@ -41,6 +42,23 @@ jobs:
       - uses: EmbarkStudios/cargo-deny-action@v2
         with:
           command: check licenses bans sources
+
+  manifest:
+    # `sprout.toml` against Croft's plugin API, with Croft's own validator.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm -r build
+      - run: cargo install --locked --git https://github.com/srctool/croft --tag v0.1.0 sprout-cli
+      - run: sprout validate .
 
   dco:
     if: github.event_name == 'pull_request'
