@@ -17,7 +17,18 @@ importers:
 
   protocol: {}
 
-  views/folders: {}
+  views/folders:
+    dependencies:
+      '@srctool/bloom-shared':
+        specifier: workspace:*
+        version: link:../shared
+      lit:
+        specifier: ^3.3.3
+        version: 3.3.3
+    devDependencies:
+      vite:
+        specifier: ^8.4.1
+        version: 8.4.1(@types/node@26.6.11)
 
   views/gallery:
     dependencies:
