@@ -172,6 +172,18 @@
         }
       }
     },
+    "JumpEvent": {
+      "description": "View to view (the topic srctool.bloom.jump): the folders list asks the grid to show a section.",
+      "type": "object",
+      "required": ["section"],
+      "additionalProperties": false,
+      "properties": {
+        "section": {
+          "description": "A section's path; empty for the opened folder itself.",
+          "type": "string"
+        }
+      }
+    },
     "ThumbsParams": {
       "type": "object",
       "required": ["indexId", "ids", "size"],

@@ -14,6 +14,8 @@ import {
   columnsFor,
   type Direction,
   type FolderState,
+  folderName,
+  jumpTarget,
   layout,
   move,
   positionsIn,
@@ -224,6 +226,22 @@ export class BloomGallery extends LitElement {
     this.dispatchEvent(new CustomEvent("bloom-shown", { detail }));
   }
 
+  /** Scrolls a section to the top, expanding it first if needed (FR-6). */
+  async jump(section: string) {
+    const folder = this.folder;
+    if (!folder || folder.kind === "failed") return;
+    const target = jumpTarget(folder.sections, this.columns, this.collapsed, section);
+    if (!target) return;
+    if (this.collapsed.has(section)) {
+      this.collapsed = target.collapsed;
+      this.#changed();
+    }
+    await this.updateComplete;
+    const list = this.renderRoot.querySelector("lit-virtualizer");
+    await list?.updateComplete;
+    list?.element(target.row)?.scrollIntoView({ block: "start" });
+  }
+
   #changed() {
     this.dispatchEvent(new CustomEvent("bloom-state"));
   }
@@ -257,7 +275,7 @@ export class BloomGallery extends LitElement {
     const edge = TILE_SIZES[this.size - 1] ?? TILE_SIZES[2];
     const url = item && this.tiles?.thumb(item.id);
     const label = item
-      ? `${item.name}, ${item.section || "top folder"}, ${formatSize(item.size)}`
+      ? `${item.name}, ${folderName(item.section)}, ${formatSize(item.size)}`
       : "Loading";
     return html`<div
       class="tile"
@@ -283,7 +301,7 @@ export class BloomGallery extends LitElement {
       return html`<div class="section" role="row">
         <div role="rowheader">
           <button aria-expanded=${!row.collapsed} @click=${() => this.#toggle(row.path)}>
-            ${row.collapsed ? "▸" : "▾"} ${row.path || "Top folder"} (${row.count})
+            ${row.collapsed ? "▸" : "▾"} ${folderName(row.path)} (${row.count})
           </button>
         </div>
       </div>`;

@@ -7,6 +7,7 @@ import {
   connectView,
   followFolder,
   GridWindow,
+  onJump,
   thumbLoader,
 } from "@srctool/bloom-shared";
 
@@ -35,6 +36,10 @@ croft.ready.then(async () => {
   gallery.addEventListener("bloom-shown", (event) => {
     const { visible, margin, size } = (event as CustomEvent<ShownDetail>).detail;
     grid.show(visible, margin, size).catch((error: unknown) => console.error(error));
+  });
+
+  await onJump(croft, (section) => {
+    gallery.jump(section).catch((error: unknown) => console.error(error));
   });
 
   let total = -1;

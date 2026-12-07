@@ -39,6 +39,18 @@ area = "main"
 title = "Bloom"
 entry = "views/gallery/dist/index.html"
 
+[[contributes.views]]
+id = "folders"
+part = "gallery"
+area = "side"
+title = "Folders"
+entry = "views/folders/dist/index.html"
+
+# The folders list stands in for the file tree while Bloom is focused (screen B2).
+[workbench]
+fileTree = "replace"
+layout = ["side:folders", "main:gallery"]
+
 # Views call the sidecar through commands until plugin API v0 defines another way.
 [[contributes.commands]]
 id = "bloom.open"

@@ -5,6 +5,7 @@
 export { connectView, type ViewClient } from "@srctool/sprout";
 export { type EventHost, subscribe } from "./events.js";
 export { type FolderState, followFolder, PROGRESS_TOPIC } from "./folder.js";
+export { folderName, JUMP_TOPIC, jumpTarget, onJump, sendJump } from "./jump.js";
 export {
   columnsFor,
   type Direction,

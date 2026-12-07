@@ -108,3 +108,8 @@ One line per state change; `Ruling:` lines record decisions taken while building
 - Ruling: collapsed sections and the size are the view's saved state; the host decides whether it's kept per project — plugin API v0 has no project storage for views — cost if wrong: FR-5's "per project" isn't guaranteed.
 - Ruling: Space and Enter (open in the carousel) wait for M1-7 — no carousel yet — cost if wrong: none.
 - Ruling: licences checked — `@lit-labs/virtualizer` (BSD-3-Clause) and `tslib` (0BSD, a BSD licence) — cost if wrong: an exception or another virtualizer.
+- 2026-12-07 — M1-4 merged (#52); #10 stays open for its measurements.
+- 2026-12-07 — M1-5 started (#11 In Progress): the folders list (side, replaces the file tree) with counts, and the jump to a section. In the fake host (`?sandbox=off`), one view at a time: a click in the list publishes the jump; a jump sent to the grid scrolls the section to the top and expands it. A click in the list moving the grid beside it is not verified: the fake host shows one view. PR open.
+- Ruling: a new view-to-view event `bloom.jump` `{ section }`, published as `srctool.bloom.jump` (approved 2026-12-07; the Protocol note needs the line) — the list and the grid are separate views — cost if wrong: replace the message on both sides.
+- Ruling: the list shows each folder's path as the grid's headers do, flat, not as a tree — FR-6 asks for a list — cost if wrong: another rendering of the same sections.
+- Ruling: the highlighted folder is the last one chosen; it doesn't follow the grid's scrolling — FR-6 doesn't ask, and it would need a second event — cost if wrong: one more event.

@@ -79,6 +79,10 @@ export interface IndexProgress {
   found: number;
   done: boolean;
 }
+/** View to view: the folders list asks the grid to show a section. */
+export interface JumpEvent {
+  section: string;
+}
 export interface ThumbsParams {
   indexId: string;
   ids: string[];
