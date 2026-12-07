@@ -1,0 +1,96 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Bloom sidecar payloads",
+  "description": "Source of truth for protocol/src/methods.ts. Spec: docs/design/03 - Protocol.md.",
+  "definitions": {
+    "OpenParams": {
+      "type": "object",
+      "required": ["root"],
+      "additionalProperties": false,
+      "properties": {
+        "root": {
+          "description": "A folder inside the project, relative to it; empty for the project.",
+          "type": "string"
+        },
+        "filter": { "enum": ["all", "images", "videos", "audio"] },
+        "nameFilter": { "type": "string" }
+      }
+    },
+    "OpenResult": {
+      "type": "object",
+      "required": ["indexId", "sections", "total"],
+      "additionalProperties": false,
+      "properties": {
+        "indexId": { "type": "string", "minLength": 1 },
+        "sections": { "type": "array", "items": { "$ref": "#/definitions/Section" } },
+        "total": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "Section": {
+      "type": "object",
+      "required": ["path", "count"],
+      "additionalProperties": false,
+      "properties": {
+        "path": { "type": "string" },
+        "count": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "ItemsParams": {
+      "type": "object",
+      "required": ["indexId", "from", "count"],
+      "additionalProperties": false,
+      "properties": {
+        "indexId": { "type": "string", "minLength": 1 },
+        "from": { "type": "integer", "minimum": 0 },
+        "count": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "ItemsResult": {
+      "type": "object",
+      "required": ["items"],
+      "additionalProperties": false,
+      "properties": { "items": { "type": "array", "items": { "$ref": "#/definitions/Item" } } }
+    },
+    "Item": {
+      "type": "object",
+      "required": ["id", "section", "name", "kind", "size", "mtime"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
+        "section": { "type": "string" },
+        "name": { "type": "string", "minLength": 1 },
+        "kind": { "enum": ["image", "video", "audio"] },
+        "width": { "type": "integer", "minimum": 0 },
+        "height": { "type": "integer", "minimum": 0 },
+        "durationMs": { "type": "integer", "minimum": 0 },
+        "size": { "type": "integer", "minimum": 0 },
+        "mtime": { "description": "Milliseconds since 1970; 0 if unknown.", "type": "integer" }
+      }
+    },
+    "PositionParams": {
+      "type": "object",
+      "required": ["indexId", "id"],
+      "additionalProperties": false,
+      "properties": {
+        "indexId": { "type": "string", "minLength": 1 },
+        "id": { "type": "string", "minLength": 1 }
+      }
+    },
+    "PositionResult": {
+      "type": "object",
+      "required": ["index"],
+      "additionalProperties": false,
+      "properties": { "index": { "type": "integer", "minimum": 0 } }
+    },
+    "IndexProgress": {
+      "type": "object",
+      "required": ["indexId", "found", "done"],
+      "additionalProperties": false,
+      "properties": {
+        "indexId": { "type": "string", "minLength": 1 },
+        "found": { "type": "integer", "minimum": 0 },
+        "done": { "type": "boolean" }
+      }
+    }
+  }
+}

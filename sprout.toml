@@ -45,6 +45,16 @@ id = "bloom.open"
 part = "gallery"
 title = "Open in Bloom"
 
+[[contributes.commands]]
+id = "bloom.items"
+part = "gallery"
+title = "Bloom: List Items"
+
+[[contributes.commands]]
+id = "bloom.position"
+part = "gallery"
+title = "Bloom: Find Item"
+
 [[contributes.openers]]
 part = "gallery"
 files = ["image/*", "video/*", "audio/*", "*.heic", "*.cr2", "*.cr3", "*.nef", "*.arw", "*.dng", "*.psd", "*.jxl", "*.exr", "*.mkv", "*.avi", "*.flac", "*.opus"]

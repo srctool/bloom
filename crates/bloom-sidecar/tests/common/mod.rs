@@ -1,0 +1,121 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright (C) 2026 Bloom contributors
+
+//! Plays the host over an in-memory pipe, as Croft's SDK tests do: it sends requests, answers
+//! `events.publish` and keeps what was published.
+
+#![allow(dead_code)] // each test binary uses its own part
+#![allow(clippy::unwrap_used)]
+
+use std::time::Duration;
+
+use bloom_sidecar::Config;
+use croft_protocol::codec::MessageCodec;
+use croft_protocol::handshake::{self, IdRef, InitializeParams, SproutInfo};
+use croft_protocol::{Message, Request, Response};
+use futures_util::{SinkExt, StreamExt};
+use serde_json::{Value, json};
+use srctool_sprout::{Exit, SproutError};
+use tokio::io::{DuplexStream, ReadHalf, WriteHalf, duplex, split};
+use tokio::task::JoinHandle;
+use tokio_util::codec::{FramedRead, FramedWrite};
+
+pub struct Host {
+    input: FramedRead<ReadHalf<DuplexStream>, MessageCodec>,
+    output: FramedWrite<WriteHalf<DuplexStream>, MessageCodec>,
+    next_id: i64,
+    /// `(topic, payload)` of every event the sidecar published.
+    pub events: Vec<(String, Value)>,
+}
+
+impl Host {
+    pub async fn send(&mut self, message: impl Into<Message>) {
+        self.output.send(message.into()).await.expect("send");
+    }
+
+    /// The next message; events are recorded and answered on the way.
+    async fn next(&mut self) -> Message {
+        let next = tokio::time::timeout(Duration::from_secs(10), self.input.next())
+            .await
+            .expect("the sidecar answers in time");
+        let message = next.expect("open").expect("framing").expect("message");
+        if let Message::Request(request) = &message
+            && request.method == "events.publish"
+        {
+            let params = request.params.clone().unwrap();
+            let topic = params["topic"].as_str().unwrap().to_owned();
+            self.events.push((topic, params["payload"].clone()));
+            let answer = request.clone().ok(Value::Null);
+            self.send(Message::Response(answer)).await;
+        }
+        message
+    }
+
+    pub async fn request(&mut self, method: &str, params: Option<Value>) -> Response {
+        self.next_id += 1;
+        self.send(Request::new(self.next_id, method, params)).await;
+        loop {
+            if let Message::Response(response) = self.next().await {
+                return response;
+            }
+        }
+    }
+
+    /// Runs a command the way the host passes a view's call on.
+    pub async fn execute(&mut self, command: &str, args: Value) -> Response {
+        self.request(
+            "commands.execute",
+            Some(json!({ "id": command, "args": args })),
+        )
+        .await
+    }
+
+    /// Reads until an event satisfies `done`, and returns its payload.
+    pub async fn wait_for(&mut self, done: impl Fn(&Value) -> bool) -> Value {
+        loop {
+            if let Some((_, payload)) = self.events.iter().find(|(_, p)| done(p)) {
+                return payload.clone();
+            }
+            self.next().await;
+        }
+    }
+}
+
+pub fn start(config: Config) -> (Host, JoinHandle<Result<Exit, SproutError>>) {
+    let (host_io, sidecar_io) = duplex(1024 * 1024);
+    let (read, write) = split(sidecar_io);
+    let task = tokio::spawn(bloom_sidecar::sprout(config).serve(read, write));
+    let (read, write) = split(host_io);
+    let host = Host {
+        input: FramedRead::new(read, MessageCodec::default()),
+        output: FramedWrite::new(write, MessageCodec::default()),
+        next_id: 0,
+        events: Vec::new(),
+    };
+    (host, task)
+}
+
+pub fn initialize_params() -> Value {
+    serde_json::to_value(InitializeParams {
+        api_version: croft_protocol::api_version(),
+        sprout: SproutInfo {
+            id: "srctool.bloom".into(),
+            version: "0.1.0".into(),
+        },
+        field: IdRef {
+            id: "software".into(),
+        },
+        device: IdRef { id: "local".into() },
+        locale: "en".into(),
+        theme: json!({}),
+    })
+    .expect("json")
+}
+
+/// A sidecar that has been through the handshake.
+pub async fn ready(config: Config) -> Host {
+    let (mut host, _task) = start(config);
+    host.request("initialize", Some(initialize_params())).await;
+    host.send(handshake::initialized()).await;
+    host
+}

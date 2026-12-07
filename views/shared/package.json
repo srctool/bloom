@@ -10,6 +10,7 @@
     "test": "tsc -p tsconfig.json && node --test \"dist/**/*.test.js\""
   },
   "dependencies": {
+    "@srctool/bloom-protocol": "workspace:*",
     "@srctool/sprout": "https://github.com/srctool/croft/releases/download/v0.1.1/srctool-sprout-0.1.1.tgz"
   },
   "main": "dist/index.js",

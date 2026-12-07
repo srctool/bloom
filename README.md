@@ -31,7 +31,7 @@ mkdir -p ~/.croft-dev-assets
 curl -L https://github.com/srctool/croft/releases/download/v0.1.1/sprout-dev-assets-0.1.1.tgz | tar xz -C ~/.croft-dev-assets
 pnpm install && pnpm -r build
 mkdir -p bin && cargo build -p bloom-sidecar && cp target/debug/bloom-sidecar bin/
-sprout dev --browser . --assets ~/.croft-dev-assets
+BLOOM_DEV_PROJECT="$PWD/tests/fixtures/media" sprout dev --browser . --assets ~/.croft-dev-assets
 ```
 
-The view says whether its sidecar answers.
+The view says how many media files the sidecar found in `BLOOM_DEV_PROJECT`: plugin API v0 can't yet tell a sidecar the project's folder.

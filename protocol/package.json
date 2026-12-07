@@ -7,5 +7,12 @@
   "private": true,
   "scripts": {
     "build": "tsc -p tsconfig.json"
+  },
+  "types": "dist/methods.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/methods.d.ts",
+      "default": "./dist/methods.js"
+    }
   }
 }
