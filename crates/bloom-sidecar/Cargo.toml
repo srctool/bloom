@@ -24,11 +24,15 @@ bloom-core = { path = "../bloom-core" }
 croft-protocol = { git = "https://github.com/srctool/croft", tag = "v0.1.1" }
 srctool-sprout = { git = "https://github.com/srctool/croft", tag = "v0.1.1" }
 # Command parameters and results (MIT OR Apache-2.0).
+serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 # The SDK is async; one thread is enough for a sidecar (MIT).
-tokio = { version = "1.54", features = ["macros", "rt"] }
+tokio = { version = "1.54", features = ["macros", "rt", "sync"] }
 
 [dev-dependencies]
+# Every message is checked against protocol/schema (MIT).
+jsonschema = { version = "0.64", default-features = false }
+tempfile = "3.23.0"
 # Playing the host over an in-memory pipe, as Croft's own SDK tests do (MIT OR Apache-2.0).
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 serde_json = "1.0"

@@ -85,3 +85,11 @@ One line per state change; `Ruling:` lines record decisions taken while building
 - 2026-12-07 — M1-0 finished: moved to v0.1.1; `bloom.open` is declared as a command and the sidecar serves `commands.execute`. In the fake host the view's call reaches the sidecar and is answered "not available" (checked with `?sandbox=off`; the sandboxed load is still unverified). PR open.
 - Ruling: commands are declared in `sprout.toml` rather than registered at startup with `on_initialized` — the manifest is what the real host reads — cost if wrong: every `bloom.*` method becomes a visible command in Croft; register hidden ones at run time instead.
 - Ruling: until M1-1, `bloom.open` answers "not available" (-32004) and the view treats that as proof the sidecar is reachable — no method was invented for it — cost if wrong: none, replaced by M1-1.
+- 2026-12-07 — M1-0 done: #49 squash-merged; #44 closed, card Done, ticked in #18.
+- 2026-12-07 — M1-1 wiring: the sidecar serves `bloom.open`, `bloom.items`, `bloom.position` and publishes progress; payloads in `protocol/schema/bloom.json`. In the fake host with the fixtures as the project, the view shows "17 items in 3 folders" (`?sandbox=off`). PR open.
+- Ruling: `bloom.index.progress` is published as `srctool.bloom.index.progress` — the host only accepts topics under the sprout's id — cost if wrong: rename one constant on both sides.
+- Ruling: `root` is a folder inside the project, relative to it; anything else, including a link leading out, is refused — a view must not make the sidecar read elsewhere — cost if wrong: Open in Bloom on a folder outside the project needs another way (M4).
+- Ruling: one folder is open at a time; opening it again returns the same index, another folder replaces it — one gallery per sprout, and views share positions — cost if wrong: changes on disk don't show until M1-10.
+- Ruling: `bloom.items` returns at most 1000 items; filters other than `all` answer "not available" until M1-6; walk settings are the defaults until the settings are read — nothing built ahead — cost if wrong: none.
+- Open: the section notice for unreadable folders still isn't in the Protocol, so `bloom.open` doesn't send it.
+- Ruling: `jsonschema` (MIT, as Croft uses) is a test dependency of the sidecar; `cargo deny` passes — cost if wrong: none.

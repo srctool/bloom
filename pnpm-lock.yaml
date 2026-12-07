@@ -34,6 +34,9 @@ importers:
 
   views/shared:
     dependencies:
+      '@srctool/bloom-protocol':
+        specifier: workspace:*
+        version: link:../../protocol
       '@srctool/sprout':
         specifier: https://github.com/srctool/croft/releases/download/v0.1.1/srctool-sprout-0.1.1.tgz
         version: https://github.com/srctool/croft/releases/download/v0.1.1/srctool-sprout-0.1.1.tgz
