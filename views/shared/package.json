@@ -10,7 +10,7 @@
     "test": "tsc -p tsconfig.json && node --test \"dist/**/*.test.js\""
   },
   "dependencies": {
-    "@srctool/sprout": "https://github.com/srctool/croft/releases/download/v0.1.0/srctool-sprout-0.1.0.tgz"
+    "@srctool/sprout": "https://github.com/srctool/croft/releases/download/v0.1.1/srctool-sprout-0.1.1.tgz"
   },
   "main": "dist/index.js",
   "types": "dist/index.d.ts",

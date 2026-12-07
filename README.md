@@ -26,12 +26,12 @@ Bloom is [Croft](https://github.com/srctool/croft)'s media sprout. It opens any 
 ## Running the views in Croft's fake host
 
 ```bash
-cargo install --locked --git https://github.com/srctool/croft --tag v0.1.0 sprout-cli
+cargo install --locked --git https://github.com/srctool/croft --tag v0.1.1 sprout-cli
 mkdir -p ~/.croft-dev-assets
-curl -L https://github.com/srctool/croft/releases/download/v0.1.0/sprout-dev-assets-0.1.0.tgz | tar xz -C ~/.croft-dev-assets
+curl -L https://github.com/srctool/croft/releases/download/v0.1.1/sprout-dev-assets-0.1.1.tgz | tar xz -C ~/.croft-dev-assets
 pnpm install && pnpm -r build
 mkdir -p bin && cargo build -p bloom-sidecar && cp target/debug/bloom-sidecar bin/
 sprout dev --browser . --assets ~/.croft-dev-assets
 ```
 
-The fake host can't yet pass a view's calls to the sidecar (`plans/progress.md`).
+The view says whether its sidecar answers.

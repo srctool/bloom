@@ -95,3 +95,37 @@ async fn the_sidecar_answers_the_handshake_and_shuts_down_cleanly() {
     assert_eq!(exit, Exit::Clean);
     assert_eq!(exit.code(), 0);
 }
+
+/// Views reach the sidecar as commands: `sprout.toml` declares them and the host passes each
+/// call on as `commands.execute`.
+#[tokio::test]
+async fn the_sidecar_answers_the_commands_the_host_passes_on() {
+    let (mut host, _task) = start();
+    host.request("initialize", Some(initialize_params())).await;
+    host.send(handshake::initialized()).await;
+
+    for (command, code, text) in [
+        ("bloom.open", -32004, "bloom.open"),
+        ("bloom.nothing", -32601, "bloom.nothing"),
+    ] {
+        let response = host
+            .request("commands.execute", Some(json!({ "id": command })))
+            .await;
+        let error = response.outcome.expect_err(command);
+        let wire = serde_json::to_value(&error).expect("json");
+        assert_eq!(wire["code"], json!(code), "{command}");
+        assert!(error.to_string().contains(text), "{error}");
+    }
+}
+
+#[test]
+fn the_manifest_declares_every_command_the_sidecar_serves() {
+    let manifest = include_str!("../../../sprout.toml");
+    for command in bloom_sidecar::COMMANDS {
+        let declared = format!("[[contributes.commands]]\nid = \"{command}\"\n");
+        assert!(
+            manifest.replace("\r\n", "\n").contains(&declared),
+            "{command}"
+        );
+    }
+}
