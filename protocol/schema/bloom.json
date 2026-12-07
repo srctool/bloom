@@ -198,6 +198,29 @@
         }
       }
     },
+    "MediaParams": {
+      "type": "object",
+      "required": ["id"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "MediaResult": {
+      "type": "object",
+      "required": ["url"],
+      "additionalProperties": false,
+      "properties": {
+        "url": {
+          "description": "The host's streaming URL for the file; supports ranges.",
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
     "ThumbsParams": {
       "type": "object",
       "required": ["indexId", "ids", "size"],

@@ -2,7 +2,8 @@
 // Copyright (C) 2026 Bloom contributors
 
 //! Plays the host over an in-memory pipe, as Croft's SDK tests do: it sends requests, answers
-//! `events.publish` and `storage.cachePath`, and keeps what was published.
+//! `events.publish`, `storage.cachePath`, `projects.active` and `fs.streamUrl`, and keeps what was
+//! published.
 
 #![allow(dead_code)] // each test binary uses its own part
 #![allow(clippy::unwrap_used)]
@@ -26,6 +27,8 @@ pub struct Host {
     next_id: i64,
     /// `(topic, payload)` of every event the sidecar published.
     pub events: Vec<(String, Value)>,
+    /// The address of every `fs.streamUrl` the sidecar asked for.
+    pub streamed: Vec<String>,
     /// The cache folder the host hands out.
     pub cache: tempfile::TempDir,
 }
@@ -46,6 +49,23 @@ impl Host {
         {
             let path = self.cache.path().to_string_lossy().into_owned();
             let answer = request.clone().ok(json!({ "path": path }));
+            self.send(Message::Response(answer)).await;
+        }
+        if let Message::Request(request) = &message
+            && request.method == "projects.active"
+        {
+            let answer = request
+                .clone()
+                .ok(json!({ "project": { "id": "p1", "name": "Demo" } }));
+            self.send(Message::Response(answer)).await;
+        }
+        if let Message::Request(request) = &message
+            && request.method == "fs.streamUrl"
+        {
+            let uri = request.params.clone().unwrap()["uri"].clone();
+            self.streamed.push(uri.as_str().unwrap().to_owned());
+            let url = format!("http://127.0.0.1:1/s/{}", self.streamed.len());
+            let answer = request.clone().ok(json!({ "url": url }));
             self.send(Message::Response(answer)).await;
         }
         if let Message::Request(request) = &message
@@ -100,6 +120,7 @@ pub fn start(config: Config) -> (Host, JoinHandle<Result<Exit, SproutError>>) {
         output: FramedWrite::new(write, MessageCodec::default()),
         next_id: 0,
         events: Vec::new(),
+        streamed: Vec::new(),
         cache: tempfile::tempdir().expect("temp"),
     };
     (host, task)

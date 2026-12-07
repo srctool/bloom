@@ -88,6 +88,12 @@ export interface FilterEvent {
   filter: Filter;
   nameFilter: string;
 }
+export interface MediaParams {
+  id: string;
+}
+export interface MediaResult {
+  url: string;
+}
 export interface ThumbsParams {
   indexId: string;
   ids: string[];

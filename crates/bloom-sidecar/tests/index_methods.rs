@@ -280,3 +280,30 @@ async fn fr7_old_filters_are_forgotten_and_unknown_ones_refused() {
     let unknown = json!({ "root": "", "filter": "gifs" });
     assert_eq!(code(host.execute("bloom.open", unknown).await), -32602);
 }
+
+#[tokio::test]
+async fn fr8_media_is_the_hosts_streaming_url_for_the_file() {
+    let dir = project();
+    write(dir.path(), "clips/old/a b#1.png");
+    let mut host = ready(config(&dir)).await;
+    // A folder inside the project: the address is still relative to the project.
+    let id = open(&mut host, "clips").await;
+    let params = json!({ "indexId": id, "from": 0, "count": 10 });
+    let page = result("ItemsResult", host.execute("bloom.items", params).await);
+    let item = page["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["name"] == json!("a b#1.png"))
+        .unwrap()
+        .clone();
+
+    let params = json!({ "id": item["id"] });
+    assert_matches("MediaParams", &params);
+    let media = result("MediaResult", host.execute("bloom.media", params).await);
+    assert_eq!(media["url"], json!("http://127.0.0.1:1/s/1"));
+    assert_eq!(host.streamed, ["croft://local/p1/clips/old/a b#1.png"]);
+
+    let unknown = host.execute("bloom.media", json!({ "id": "nope" })).await;
+    assert_eq!(code(unknown), -32002);
+}

@@ -4,6 +4,7 @@
 import type { FilterEvent } from "@srctool/bloom-protocol";
 /** The gallery view: connects the grid to Croft and the sidecar. */
 import {
+  Carousel,
   commandSidecar,
   connectView,
   EVERYTHING,
@@ -16,10 +17,15 @@ import {
 
 import type { GridState, ShownDetail } from "./gallery.js";
 import "./gallery.js";
+import "@srctool/bloom-viewer";
 
 document.body.style.margin = "0";
 const gallery = document.createElement("bloom-gallery");
 document.body.append(gallery);
+// The carousel lies over the grid, which keeps its place underneath (AC-3).
+const viewer = document.createElement("bloom-viewer");
+viewer.hidden = true;
+document.body.append(viewer);
 
 const croft = connectView();
 
@@ -34,15 +40,50 @@ croft.handle("lifecycle.restoreState", (params) => {
 
 croft.ready.then(async () => {
   const sidecar = commandSidecar(croft);
-  const grid = new GridWindow(sidecar, await thumbLoader(croft, sidecar), () => gallery.refresh());
+  const thumbs = await thumbLoader(croft, sidecar);
+  const grid = new GridWindow(sidecar, thumbs, () => gallery.refresh());
   gallery.tiles = grid;
   gallery.addEventListener("bloom-shown", (event) => {
     const { visible, margin, size } = (event as CustomEvent<ShownDetail>).detail;
     grid.show(visible, margin, size).catch((error: unknown) => console.error(error));
   });
 
+  const report = (error: unknown) => console.error(error);
+  const preload = (url: string) => {
+    new Image().src = url;
+  };
+  const carousel: Carousel = new Carousel(sidecar, thumbs, preload, () => {
+    const open = carousel.position !== undefined;
+    viewer.hidden = !open;
+    gallery.inert = open;
+    if (carousel.position === undefined) return;
+    viewer.position = carousel.position;
+    viewer.total = carousel.total;
+    viewer.item = carousel.item;
+    viewer.media = carousel.media;
+    viewer.strip = carousel.strip();
+  });
+  const leave = () => {
+    const position = carousel.close();
+    if (position !== undefined) gallery.reveal(position).catch(report);
+  };
+  gallery.addEventListener("bloom-open", (event) => {
+    carousel.open((event as CustomEvent<number>).detail).catch(report);
+    viewer.updateComplete.then(() => viewer.focus());
+  });
+  viewer.addEventListener("bloom-close", leave);
+  viewer.addEventListener("bloom-step", (event) => {
+    carousel.step((event as CustomEvent<number>).detail).catch(report);
+  });
+  viewer.addEventListener("bloom-goto", (event) => {
+    carousel.open((event as CustomEvent<number>).detail).catch(report);
+    // The button just used may leave the filmstrip; keep the keys working.
+    viewer.focus();
+  });
+
   await onJump(croft, (section) => {
-    gallery.jump(section).catch((error: unknown) => console.error(error));
+    carousel.close();
+    gallery.jump(section).catch(report);
   });
 
   let shown = "";
@@ -56,9 +97,9 @@ croft.ready.then(async () => {
       shown = now;
       grid.moved();
       gallery.invalidate();
+      carousel.folder(folder.indexId, folder.total).catch(report);
     }
   });
-  const report = (error: unknown) => console.error(error);
   gallery.addEventListener("bloom-filter", (event) => {
     const query = (event as CustomEvent<FilterEvent>).detail;
     following.then((folder) => folder.query(query)).catch(report);

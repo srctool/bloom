@@ -23,6 +23,7 @@ import {
   positionsIn,
   type Row,
   rowOf,
+  sectionOf,
   TILE_SIZES,
 } from "@srctool/bloom-shared";
 import { css, html, LitElement, nothing, type PropertyValues } from "lit";
@@ -253,6 +254,31 @@ export class BloomGallery extends LitElement {
     this.dispatchEvent(new CustomEvent("bloom-shown", { detail }));
   }
 
+  /** Selects an item and brings it on screen, as when the carousel closes (AC-3). */
+  async reveal(position: number) {
+    const folder = this.folder;
+    if (!folder || folder.kind === "failed") return;
+    const section = sectionOf(folder.sections, position);
+    if (section !== undefined && this.collapsed.has(section)) this.#toggle(section);
+    this.selected = position;
+    await this.updateComplete;
+    const list = this.renderRoot.querySelector("lit-virtualizer");
+    const row = rowOf(this.#rows, position);
+    if (list && row !== undefined) {
+      await list.updateComplete;
+      list.element(row)?.scrollIntoView({ block: "nearest" });
+    }
+    list?.focus({ preventScroll: true });
+    this.refresh();
+  }
+
+  /** Asks for the carousel on the given item, the selected one or the first on screen. */
+  #show(position?: number) {
+    const [first, last] = this.#visible;
+    const at = position ?? this.selected ?? positionsIn(this.#rows, first, last)[0] ?? 0;
+    this.dispatchEvent(new CustomEvent("bloom-open", { detail: at }));
+  }
+
   /** Scrolls a section to the top, expanding it first if needed (FR-6). */
   async jump(section: string) {
     const folder = this.folder;
@@ -300,7 +326,9 @@ export class BloomGallery extends LitElement {
     if (event.composedPath()[0] instanceof HTMLButtonElement) return;
     const direction = ARROWS[event.key];
     if (event.key === "Escape") this.selected = undefined;
-    else if (direction) {
+    else if ((event.key === "Enter" || event.key === " ") && this.selected !== undefined) {
+      this.#show(this.selected);
+    } else if (direction) {
       this.selected = move(this.#rows, this.selected, direction);
       const row = this.selected === undefined ? undefined : rowOf(this.#rows, this.selected);
       if (row !== undefined) {
@@ -331,6 +359,7 @@ export class BloomGallery extends LitElement {
         this.selected = position;
         this.refresh();
       }}
+      @dblclick=${() => this.#show(position)}
     >
       ${url ? html`<img src=${url} alt="" />` : html`<span class="name">${item?.name}</span>`}
       ${item?.kind === "video" ? html`<span class="badge">▶</span>` : nothing}
@@ -369,6 +398,7 @@ export class BloomGallery extends LitElement {
     return html`<header>
         <span role="status">${this.#status()}</span>
         <div class="controls">
+          <button @click=${() => this.#show()}>Carousel</button>
           <label>
             Show
             <select

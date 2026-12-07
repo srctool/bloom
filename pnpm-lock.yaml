@@ -44,6 +44,9 @@ importers:
       '@srctool/bloom-shared':
         specifier: workspace:*
         version: link:../shared
+      '@srctool/bloom-viewer':
+        specifier: workspace:*
+        version: link:../viewer
       lit:
         specifier: ^3.3.3
         version: 3.3.3
@@ -65,7 +68,14 @@ importers:
         specifier: ^26.0.0
         version: 26.6.11
 
-  views/viewer: {}
+  views/viewer:
+    dependencies:
+      '@srctool/bloom-shared':
+        specifier: workspace:*
+        version: link:../shared
+      lit:
+        specifier: ^3.3.3
+        version: 3.3.3
 
 packages:
 
