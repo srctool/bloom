@@ -1,0 +1,125 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright (C) 2026 Bloom contributors
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { fakeSidecar } from "./sidecar.js";
+import type { Show, ThumbLoader } from "./thumbs.js";
+import { GridWindow, KEEP_THUMBS } from "./window.js";
+
+/** A folder of `total` items, `i<position>`, and a thumbnail loader the test answers by hand. */
+function fakes(total = 10_000) {
+  const fetched: [number, number][] = [];
+  const requests: { ids: string[]; size: number; show: Show; cancelled: boolean }[] = [];
+  const sidecar = fakeSidecar({
+    "bloom.items": (params) => {
+      const { from, count } = params as { from: number; count: number };
+      fetched.push([from, count]);
+      const items = [];
+      for (let at = from; at < Math.min(total, from + count); at++) {
+        items.push({ id: `i${at}`, section: "", name: `${at}.png`, kind: "image", size: 1 });
+      }
+      return { items };
+    },
+  });
+  const thumbs: ThumbLoader = {
+    async load(_indexId, ids, size, show) {
+      const request = { ids, size, show, cancelled: false };
+      requests.push(request);
+      return {
+        async cancel() {
+          request.cancelled = true;
+        },
+      };
+    },
+  };
+  let changes = 0;
+  const grid = new GridWindow(sidecar, thumbs, () => changes++);
+  return { grid, fetched, requests, changes: () => changes };
+}
+
+const range = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => from + i);
+
+test("FR-4 fetches only what's shown and asks for visible thumbnails first", async () => {
+  const { grid, fetched, requests, changes } = fakes();
+  grid.open("1");
+  await grid.show(range(20, 24), range(16, 20).concat(range(24, 28)), 2);
+
+  assert.deepEqual(fetched, [[16, 12]]);
+  assert.equal(grid.item(21)?.name, "21.png");
+  assert.equal(grid.item(40), undefined);
+  assert.deepEqual(requests[0]?.ids.slice(0, 4), ["i20", "i21", "i22", "i23"]);
+  assert.equal(requests[0]?.ids.length, 12);
+  assert.equal(requests[0]?.size, 2);
+  assert.ok(changes() > 0);
+
+  requests[0]?.show("i20", "data:20");
+  requests[0]?.show("i21", undefined);
+  assert.equal(grid.thumb("i20"), "data:20");
+  assert.equal(grid.thumb("i21"), null, "no thumbnail: the placeholder");
+  assert.equal(grid.thumb("i22"), undefined, "still to come");
+});
+
+test("FR-4 scrolling cancels the old request and asks only for what's missing", async () => {
+  const { grid, fetched, requests } = fakes();
+  grid.open("1");
+  await grid.show(range(0, 4), [], 2);
+  requests[0]?.show("i0", "data:0");
+  await grid.show(range(0, 8), [], 2);
+
+  assert.equal(requests[0]?.cancelled, true);
+  assert.deepEqual(fetched, [
+    [0, 4],
+    [4, 4],
+  ]);
+  assert.deepEqual(
+    requests[1]?.ids,
+    range(1, 8).map((at) => `i${at}`),
+  );
+});
+
+test("FR-4 a new size asks for the thumbnails again, keeping the old until then", async () => {
+  const { grid, requests } = fakes();
+  grid.open("1");
+  await grid.show([0], [], 1);
+  requests[0]?.show("i0", "data:small");
+  await grid.show([0], [], 5);
+  assert.deepEqual(requests[1]?.ids, ["i0"]);
+  assert.equal(grid.thumb("i0"), "data:small");
+  requests[1]?.show("i0", "data:large");
+  assert.equal(grid.thumb("i0"), "data:large");
+});
+
+test("NFR-5 the view keeps a bounded number of thumbnails, dropping the oldest", async () => {
+  const { grid, requests } = fakes();
+  grid.open("1");
+  for (let from = 0; from < KEEP_THUMBS + 200; from += 100) {
+    await grid.show(range(from, from + 100), [], 2);
+    const request = requests.at(-1);
+    for (const id of request?.ids ?? []) request?.show(id, `data:${id}`);
+  }
+  assert.equal(grid.thumb("i0"), undefined);
+  assert.equal(grid.thumb(`i${KEEP_THUMBS + 199}`), `data:i${KEEP_THUMBS + 199}`);
+  assert.equal(grid.held, KEEP_THUMBS);
+});
+
+test("FR-1 when the walk adds files, positions are read again", async () => {
+  const { grid, fetched } = fakes();
+  grid.open("1");
+  await grid.show([0, 1], [], 2);
+  grid.moved();
+  assert.equal(grid.item(0), undefined);
+  await grid.show([0, 1], [], 2);
+  assert.equal(fetched.length, 2);
+});
+
+test("FR-4 items that arrive for a folder no longer shown are ignored", async () => {
+  const { grid, requests } = fakes();
+  grid.open("1");
+  const showing = grid.show([0], [], 2);
+  grid.open("2");
+  await showing;
+  assert.equal(grid.item(0), undefined);
+  assert.equal(requests.length, 0);
+});

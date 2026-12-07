@@ -100,3 +100,11 @@ One line per state change; `Ruling:` lines record decisions taken while building
 - Ruling: the thumbnail cache is `thumbs/` in the host's cache folder, 1 GiB; the cache size setting isn't read yet — no setting is declared — cost if wrong: users can't change the bound yet.
 - Ruling: `bloom.thumbs` takes at most 500 ids; an unknown id comes back as `bloom-thumb-decode-failed`; opening another folder cancels every stream — cost if wrong: none.
 - Ruling: licences checked — `base64` (MIT OR Apache-2.0); `image` also as a sidecar test dependency — cost if wrong: none.
+- 2026-12-07 — M1-3 wiring merged (#51); #9 stays open for its measurements.
+- 2026-12-07 — M1-4 started (#10 In Progress): the virtualized grid with section headers, five tile sizes, collapse, arrow keys and grid roles, and state through `lifecycle.saveState`/`restoreState`. In the fake host on 10,000 images (`?sandbox=off`): at most 96 tiles in the DOM while scrolling; collapse, size, arrows, Escape and labels behave. NFR-2 (60 fps) and NFR-5 (views under 150 MB) are not verified: the browser pane was hidden, which throttles frames, and image memory isn't in the JS heap. Restore after a real reload is untried. PR open.
+- Ruling: video and audio tiles show a badge but no length — the view needs the file's URL to read it and the sidecar reports no duration without FFmpeg (M1-8, M2) — cost if wrong: FR-4's "length" is missing until then.
+- Ruling: the view keeps at most 600 thumbnails and asks for three rows beyond the screen — bounded memory (NFR-5) — cost if wrong: re-requests when scrolling back far; the sidecar's cache makes them cheap.
+- Ruling: the five steps are 96, 128, 176, 240 and 320 CSS pixels, with `bloom.thumbs` size equal to the step — the design gives no sizes — cost if wrong: soft thumbnails on high-density screens.
+- Ruling: collapsed sections and the size are the view's saved state; the host decides whether it's kept per project — plugin API v0 has no project storage for views — cost if wrong: FR-5's "per project" isn't guaranteed.
+- Ruling: Space and Enter (open in the carousel) wait for M1-7 — no carousel yet — cost if wrong: none.
+- Ruling: licences checked — `@lit-labs/virtualizer` (BSD-3-Clause) and `tslib` (0BSD, a BSD licence) — cost if wrong: an exception or another virtualizer.

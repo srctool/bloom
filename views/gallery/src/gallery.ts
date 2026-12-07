@@ -1,76 +1,343 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (C) 2026 Bloom contributors
 
-import type { FolderState } from "@srctool/bloom-shared";
-import { css, html, LitElement } from "lit";
+/**
+ * The grid (B1): sections of thumbnails, virtualized so only what's near the screen is in the
+ * DOM (FR-4, FR-5, NFR-2). It shows state and reports what the user does and sees; fetching is
+ * `main.ts`'s job.
+ */
+import "@lit-labs/virtualizer";
 
-function describe(folder: FolderState | undefined): string {
-  switch (folder?.kind) {
-    case "walking":
-      return `Looking for images and videos… ${folder.found} found.`;
-    case "ready":
-      return folder.total === 0
-        ? "No images or videos in this folder."
-        : `${folder.total} items in ${folder.folders} folders.`;
-    case "failed":
-      return `Bloom couldn't open this folder. ${folder.message}`;
-    default:
-      return "Connecting to Croft…";
-  }
+import type { VisibilityChangedEvent } from "@lit-labs/virtualizer/events.js";
+import type { Item } from "@srctool/bloom-protocol";
+import {
+  columnsFor,
+  type Direction,
+  type FolderState,
+  layout,
+  move,
+  positionsIn,
+  type Row,
+  rowOf,
+  TILE_SIZES,
+} from "@srctool/bloom-shared";
+import { css, html, LitElement, nothing, type PropertyValues } from "lit";
+
+const GAP = 8;
+const PADDING = 12;
+/** Rows beyond the screen, on each side, whose thumbnails are asked for early. */
+const MARGIN_ROWS = 3;
+const ARROWS: Record<string, Direction> = {
+  ArrowLeft: "left",
+  ArrowRight: "right",
+  ArrowUp: "up",
+  ArrowDown: "down",
+};
+
+/** What the grid reads about items; `GridWindow` provides it. */
+export interface Tiles {
+  item(position: number): Item | undefined;
+  thumb(id: string): string | null | undefined;
 }
 
-export interface Tile {
-  id: string;
-  name: string;
-  /** `undefined` until the thumbnail arrives, or when there is none. */
-  url: string | undefined;
+/** What's remembered about the grid (FR-5). */
+export interface GridState {
+  collapsed: string[];
+  size: number;
+}
+
+/** Fired when the part on screen, or the tile size, changes. */
+export interface ShownDetail {
+  visible: number[];
+  margin: number[];
+  size: number;
+}
+
+function formatSize(bytes: number): string {
+  const units = ["bytes", "kB", "MB", "GB"];
+  const unit = Math.min(units.length - 1, Math.floor(Math.log10(Math.max(1, bytes)) / 3));
+  return `${(bytes / 1000 ** unit).toFixed(unit ? 1 : 0)} ${units[unit]}`;
 }
 
 export class BloomGallery extends LitElement {
-  static override properties = { folder: { attribute: false }, tiles: { attribute: false } };
+  static override properties = {
+    folder: { attribute: false },
+    size: { type: Number },
+    collapsed: { attribute: false },
+    selected: { state: true },
+    columns: { state: true },
+  };
 
   static override styles = css`
     :host {
-      display: block;
-      padding: 1rem;
-      font-family: system-ui, sans-serif;
-    }
-    ul {
       display: flex;
-      flex-wrap: wrap;
-      gap: 0.5rem;
-      padding: 0;
-      list-style: none;
+      flex-direction: column;
+      height: 100vh;
+      font-family: system-ui, sans-serif;
+      font-size: 13px;
     }
-    li,
-    img {
-      width: 96px;
-      height: 96px;
-      object-fit: contain;
-      background: #eee;
+    header {
+      display: flex;
+      justify-content: space-between;
+      gap: 1rem;
+      padding: 8px ${PADDING}px;
+    }
+    lit-virtualizer {
+      flex: 1;
+      outline: none;
+    }
+    .section,
+    .row {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 0 ${PADDING}px;
+    }
+    .section button {
+      width: 100%;
+      padding: 8px 0 6px;
+      border: 0;
+      background: none;
+      color: inherit;
+      font: inherit;
+      font-weight: 600;
+      text-align: left;
+      cursor: pointer;
+    }
+    .row {
+      display: flex;
+      gap: ${GAP}px;
+      padding-bottom: ${GAP}px;
+    }
+    .tile {
+      position: relative;
+      flex: none;
+      border-radius: 6px;
+      background: color-mix(in srgb, currentColor 8%, transparent);
       overflow: hidden;
-      font-size: 0.7rem;
+    }
+    .tile img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+    }
+    .tile[aria-selected="true"] {
+      outline: 3px solid Highlight;
+    }
+    .name {
+      position: absolute;
+      inset: auto 4px 4px;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+    .badge {
+      position: absolute;
+      top: 4px;
+      right: 4px;
+      padding: 1px 6px;
+      border-radius: 8px;
+      background: rgb(0 0 0 / 60%);
+      color: white;
     }
   `;
 
   declare folder: FolderState | undefined;
-  declare tiles: Tile[];
+  declare size: number;
+  declare collapsed: Set<string>;
+  declare private selected: number | undefined;
+  declare private columns: number;
+  tiles: Tiles | undefined;
+
+  #rows: Row[] = [];
+  #visible: [number, number] = [0, 0];
+  #reported = "";
+  #resize = new ResizeObserver(() => this.#measure());
 
   constructor() {
     super();
     this.folder = undefined;
-    this.tiles = [];
+    this.size = 3;
+    this.collapsed = new Set();
+    this.selected = undefined;
+    this.columns = 1;
+  }
+
+  override connectedCallback() {
+    super.connectedCallback();
+    this.#resize.observe(this);
+  }
+
+  override disconnectedCallback() {
+    this.#resize.disconnect();
+    super.disconnectedCallback();
+  }
+
+  get remembered(): GridState {
+    return { collapsed: [...this.collapsed], size: this.size };
+  }
+
+  restore(state: Partial<GridState> | null | undefined) {
+    this.collapsed = new Set(state?.collapsed ?? []);
+    this.size = state?.size ?? this.size;
+    this.#measure();
+  }
+
+  /** New items or thumbnails arrived. */
+  refresh() {
+    this.requestUpdate();
+    this.renderRoot.querySelector("lit-virtualizer")?.requestUpdate();
+  }
+
+  /** Items may have moved: report what's on screen again, even if the rows look the same. */
+  invalidate() {
+    this.#reported = "";
+    this.refresh();
+  }
+
+  #measure() {
+    const tile = TILE_SIZES[this.size - 1] ?? TILE_SIZES[2];
+    this.columns = columnsFor(this.clientWidth - 2 * PADDING, tile, GAP);
+  }
+
+  override willUpdate() {
+    const folder = this.folder;
+    const sections = folder && folder.kind !== "failed" ? folder.sections : [];
+    this.#rows = layout(sections, this.columns, this.collapsed);
+  }
+
+  override updated(changed: PropertyValues) {
+    if (changed.has("size")) this.#measure();
+    this.#report();
+  }
+
+  #report() {
+    const [first, last] = this.#visible;
+    const visible = positionsIn(this.#rows, first, last);
+    const margin = [
+      ...positionsIn(this.#rows, last + 1, last + MARGIN_ROWS),
+      ...positionsIn(this.#rows, first - MARGIN_ROWS, first - 1),
+    ];
+    const key = `${this.size}:${visible.join()}:${margin.join()}`;
+    if (key === this.#reported || visible.length === 0) return;
+    this.#reported = key;
+    const detail: ShownDetail = { visible, margin, size: this.size };
+    this.dispatchEvent(new CustomEvent("bloom-shown", { detail }));
+  }
+
+  #changed() {
+    this.dispatchEvent(new CustomEvent("bloom-state"));
+  }
+
+  #toggle(path: string) {
+    const collapsed = new Set(this.collapsed);
+    if (!collapsed.delete(path)) collapsed.add(path);
+    this.collapsed = collapsed;
+    this.#changed();
+  }
+
+  #keydown(event: KeyboardEvent) {
+    // Keys on a section header belong to its button.
+    if (event.composedPath()[0] instanceof HTMLButtonElement) return;
+    const direction = ARROWS[event.key];
+    if (event.key === "Escape") this.selected = undefined;
+    else if (direction) {
+      this.selected = move(this.#rows, this.selected, direction);
+      const row = this.selected === undefined ? undefined : rowOf(this.#rows, this.selected);
+      if (row !== undefined) {
+        const list = this.renderRoot.querySelector("lit-virtualizer");
+        list?.element(row)?.scrollIntoView({ block: "nearest" });
+      }
+    } else return;
+    event.preventDefault();
+    this.refresh();
+  }
+
+  #tile(position: number) {
+    const item = this.tiles?.item(position);
+    const edge = TILE_SIZES[this.size - 1] ?? TILE_SIZES[2];
+    const url = item && this.tiles?.thumb(item.id);
+    const label = item
+      ? `${item.name}, ${item.section || "top folder"}, ${formatSize(item.size)}`
+      : "Loading";
+    return html`<div
+      class="tile"
+      id="tile-${position}"
+      role="gridcell"
+      aria-label=${label}
+      aria-selected=${this.selected === position}
+      title=${item?.name ?? ""}
+      style="width:${edge}px;height:${edge}px"
+      @click=${() => {
+        this.selected = position;
+        this.refresh();
+      }}
+    >
+      ${url ? html`<img src=${url} alt="" />` : html`<span class="name">${item?.name}</span>`}
+      ${item?.kind === "video" ? html`<span class="badge">▶</span>` : nothing}
+      ${item?.kind === "audio" ? html`<span class="badge">♪</span>` : nothing}
+    </div>`;
+  }
+
+  #row = (row: Row) => {
+    if (row.kind === "header") {
+      return html`<div class="section" role="row">
+        <div role="rowheader">
+          <button aria-expanded=${!row.collapsed} @click=${() => this.#toggle(row.path)}>
+            ${row.collapsed ? "▸" : "▾"} ${row.path || "Top folder"} (${row.count})
+          </button>
+        </div>
+      </div>`;
+    }
+    const positions = Array.from({ length: row.count }, (_, i) => row.from + i);
+    return html`<div class="row" role="row">${positions.map((p) => this.#tile(p))}</div>`;
+  };
+
+  #status(): string {
+    switch (this.folder?.kind) {
+      case "walking":
+        return `Looking for images and videos… ${this.folder.total} found.`;
+      case "ready":
+        return this.folder.total === 0
+          ? "No images or videos in this folder."
+          : `${this.folder.total} items`;
+      case "failed":
+        return `Bloom couldn't open this folder. ${this.folder.message}`;
+      default:
+        return "Connecting to Croft…";
+    }
   }
 
   override render() {
-    return html`<p role="status">${describe(this.folder)}</p>
-      <ul>
-        ${this.tiles.map(
-          (tile) => html`<li title=${tile.name}>
-            ${tile.url ? html`<img src=${tile.url} alt=${tile.name} />` : tile.name}
-          </li>`,
-        )}
-      </ul>`;
+    return html`<header>
+        <span role="status">${this.#status()}</span>
+        <label>
+          Size
+          <input
+            type="range"
+            min="1"
+            max=${TILE_SIZES.length}
+            .value=${String(this.size)}
+            @input=${(event: Event) => {
+              this.size = Number((event.target as HTMLInputElement).value);
+              this.#changed();
+            }}
+          />
+        </label>
+      </header>
+      <lit-virtualizer
+        scroller
+        role="grid"
+        aria-label="Images and videos"
+        tabindex="0"
+        aria-activedescendant=${this.selected === undefined ? "" : `tile-${this.selected}`}
+        .items=${this.#rows}
+        .renderItem=${this.#row}
+        @keydown=${this.#keydown}
+        @visibilityChanged=${(event: VisibilityChangedEvent) => {
+          this.#visible = [event.first, event.last];
+          this.#report();
+        }}
+      ></lit-virtualizer>`;
   }
 }
 

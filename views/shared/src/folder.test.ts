@@ -40,18 +40,23 @@ test("FR-1 the count follows the walk and ends with the folders", async () => {
   await followFolder(host, sidecar, (state) => states.push(state));
   assert.deepEqual(host.subscribed, [["events.subscribe", { topic: PROGRESS_TOPIC }]]);
 
+  total = 2;
   host.publish(PROGRESS_TOPIC, { indexId: "1", found: 2, done: false });
+  await settle();
   host.publish(PROGRESS_TOPIC, { indexId: "other", found: 9, done: false });
   host.publish("srctool.bloom.something", { indexId: "1", found: 9, done: false });
   total = 3;
   host.publish(PROGRESS_TOPIC, { indexId: "1", found: 3, done: true });
   await settle();
 
-  assert.deepEqual(states, [
-    { kind: "walking", found: 0 },
-    { kind: "walking", found: 2 },
-    { kind: "ready", total: 3, folders: 1, indexId: "1" },
-  ]);
+  assert.deepEqual(
+    states.map((s) => (s.kind === "failed" ? s.message : [s.kind, s.total, s.sections.length])),
+    [
+      ["walking", 0, 0],
+      ["walking", 2, 1],
+      ["ready", 3, 1],
+    ],
+  );
 });
 
 test("FR-1 progress that arrives before the answer is not lost", async () => {
@@ -70,7 +75,12 @@ test("FR-1 progress that arrives before the answer is not lost", async () => {
   });
   await followFolder(host, sidecar, (state) => states.push(state));
   await settle();
-  assert.deepEqual(states.at(-1), { kind: "ready", total: 5, folders: 1, indexId: "1" });
+  assert.deepEqual(states.at(-1), {
+    kind: "ready",
+    indexId: "1",
+    sections: [{ path: "", count: 5 }],
+    total: 5,
+  });
 });
 
 test("FR-1 a sidecar that can't open the folder is reported", async () => {

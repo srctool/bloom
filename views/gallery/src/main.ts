@@ -1,35 +1,52 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (C) 2026 Bloom contributors
 
-/** The virtualized grid with sections (main). Spec: docs/design/04 - UI Specification.md. */
-import type { ItemsResult } from "@srctool/bloom-protocol";
-import { commandSidecar, connectView, followFolder, thumbLoader } from "@srctool/bloom-shared";
+/** The gallery view: connects the grid to Croft and the sidecar. */
+import {
+  commandSidecar,
+  connectView,
+  followFolder,
+  GridWindow,
+  thumbLoader,
+} from "@srctool/bloom-shared";
 
+import type { GridState, ShownDetail } from "./gallery.js";
 import "./gallery.js";
 
+document.body.style.margin = "0";
 const gallery = document.createElement("bloom-gallery");
 document.body.append(gallery);
 
-// The grid itself arrives in M1-4; for now the view shows what the sidecar finds and the first
-// screen's thumbnails.
-const FIRST_SCREEN = 24;
 const croft = connectView();
+
+// Collapsed sections and the tile size are the view's state, which the host keeps (FR-5).
+let saved: GridState | undefined;
+croft.handle("lifecycle.saveState", () => ({ state: { ...gallery.remembered } }));
+croft.handle("lifecycle.restoreState", (params) => {
+  saved = (params as { state: GridState }).state;
+  gallery.restore(saved);
+  return null;
+});
+
 croft.ready.then(async () => {
   const sidecar = commandSidecar(croft);
-  const thumbs = await thumbLoader(croft, sidecar);
-  await followFolder(croft, sidecar, async (folder) => {
+  const grid = new GridWindow(sidecar, await thumbLoader(croft, sidecar), () => gallery.refresh());
+  gallery.tiles = grid;
+  gallery.addEventListener("bloom-shown", (event) => {
+    const { visible, margin, size } = (event as CustomEvent<ShownDetail>).detail;
+    grid.show(visible, margin, size).catch((error: unknown) => console.error(error));
+  });
+
+  let total = -1;
+  await followFolder(croft, sidecar, (folder) => {
     gallery.folder = folder;
-    if (folder.kind !== "ready") return;
-    const params = { indexId: folder.indexId, from: 0, count: FIRST_SCREEN };
-    const { items } = (await sidecar.call("bloom.items", params)) as ItemsResult;
-    gallery.tiles = items.map((item) => ({ id: item.id, name: item.name, url: undefined }));
-    await thumbs.load(
-      folder.indexId,
-      items.map((item) => item.id),
-      2,
-      (id, url) => {
-        gallery.tiles = gallery.tiles.map((tile) => (tile.id === id ? { ...tile, url } : tile));
-      },
-    );
+    if (folder.kind === "failed") return;
+    grid.open(folder.indexId);
+    // New files shift the positions after them.
+    if (folder.total !== total) {
+      total = folder.total;
+      grid.moved();
+      gallery.invalidate();
+    }
   });
 });
