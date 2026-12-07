@@ -1,0 +1,54 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright (C) 2026 Bloom contributors
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { emptyMessage, FILTER_TOPIC, onFilter, sendFilter } from "./filter.js";
+
+function fakeHost() {
+  let listener: ((params: unknown) => void) | undefined;
+  const requests: unknown[] = [];
+  return {
+    requests,
+    request: async (method: string, params?: unknown) => {
+      requests.push([method, params]);
+      return null;
+    },
+    onNotification(_method: string, handler: (params: unknown) => void) {
+      listener = handler;
+    },
+    publish: (topic: string, payload: unknown) => listener?.({ topic, payload }),
+  };
+}
+
+test("FR-7 the grid's filter is published as bloom.filter under the sprout's id", async () => {
+  const host = fakeHost();
+  await sendFilter(host, { filter: "videos", nameFilter: "a" });
+  assert.equal(FILTER_TOPIC, "srctool.bloom.filter");
+  assert.deepEqual(host.requests, [
+    ["events.publish", { topic: FILTER_TOPIC, payload: { filter: "videos", nameFilter: "a" } }],
+  ]);
+});
+
+test("FR-7 the folders list hears filters and ignores other payloads", async () => {
+  const host = fakeHost();
+  const heard: unknown[] = [];
+  await onFilter(host, (query) => heard.push(query));
+  for (const payload of [
+    { filter: "images", nameFilter: "" },
+    { filter: "gifs", nameFilter: "" },
+    { filter: "all" },
+    null,
+  ]) {
+    host.publish(FILTER_TOPIC, payload);
+  }
+  assert.deepEqual(heard, [{ filter: "images", nameFilter: "" }]);
+});
+
+test("FR-7 an empty result says whether a filter is why", () => {
+  const nothing = "No images or videos in this folder.";
+  assert.equal(emptyMessage({ filter: "all", nameFilter: "" }), nothing);
+  assert.equal(emptyMessage({ filter: "videos", nameFilter: "" }), "Nothing matches the filter.");
+  assert.equal(emptyMessage({ filter: "all", nameFilter: "x" }), "Nothing matches the filter.");
+});

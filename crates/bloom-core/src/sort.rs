@@ -44,15 +44,18 @@ impl PartialOrd for Token {
     }
 }
 
-fn tokens(text: &str) -> Vec<Token> {
+/// A name as it's compared and searched: NFC and case-folded.
+pub(crate) fn fold(text: &str) -> impl Iterator<Item = char> + '_ {
     // Upper then lower case also folds what lowercasing alone keeps apart (`ß`/`ss`, `ς`/`σ`).
     // NFC again at the end, since case mapping can decompose.
-    let mut chars = text
-        .nfc()
+    text.nfc()
         .flat_map(char::to_uppercase)
         .flat_map(char::to_lowercase)
         .nfc()
-        .peekable();
+}
+
+fn tokens(text: &str) -> Vec<Token> {
+    let mut chars = fold(text).peekable();
     let mut tokens = Vec::with_capacity(text.len());
     while let Some(c) = chars.next() {
         if !c.is_ascii_digit() {

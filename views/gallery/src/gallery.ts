@@ -9,10 +9,12 @@
 import "@lit-labs/virtualizer";
 
 import type { VisibilityChangedEvent } from "@lit-labs/virtualizer/events.js";
-import type { Item } from "@srctool/bloom-protocol";
+import type { Filter, FilterEvent, Item } from "@srctool/bloom-protocol";
 import {
   columnsFor,
   type Direction,
+  EVERYTHING,
+  emptyMessage,
   type FolderState,
   folderName,
   jumpTarget,
@@ -29,6 +31,8 @@ const GAP = 8;
 const PADDING = 12;
 /** Rows beyond the screen, on each side, whose thumbnails are asked for early. */
 const MARGIN_ROWS = 3;
+/** A pause in typing before the name filter is applied. */
+const TYPING_MS = 200;
 const ARROWS: Record<string, Direction> = {
   ArrowLeft: "left",
   ArrowRight: "right",
@@ -64,6 +68,7 @@ function formatSize(bytes: number): string {
 export class BloomGallery extends LitElement {
   static override properties = {
     folder: { attribute: false },
+    query: { state: true },
     size: { type: Number },
     collapsed: { attribute: false },
     selected: { state: true },
@@ -83,6 +88,12 @@ export class BloomGallery extends LitElement {
       justify-content: space-between;
       gap: 1rem;
       padding: 8px ${PADDING}px;
+      flex-wrap: wrap;
+    }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
     }
     lit-virtualizer {
       flex: 1;
@@ -144,6 +155,7 @@ export class BloomGallery extends LitElement {
   `;
 
   declare folder: FolderState | undefined;
+  declare private query: FilterEvent;
   declare size: number;
   declare collapsed: Set<string>;
   declare private selected: number | undefined;
@@ -153,11 +165,16 @@ export class BloomGallery extends LitElement {
   #rows: Row[] = [];
   #visible: [number, number] = [0, 0];
   #reported = "";
+  #indexId: string | undefined;
+  #typing: ReturnType<typeof setTimeout> | undefined;
+  /** Typed but not yet applied. */
+  #name: string | undefined;
   #resize = new ResizeObserver(() => this.#measure());
 
   constructor() {
     super();
     this.folder = undefined;
+    this.query = EVERYTHING;
     this.size = 3;
     this.collapsed = new Set();
     this.selected = undefined;
@@ -204,6 +221,16 @@ export class BloomGallery extends LitElement {
   override willUpdate() {
     const folder = this.folder;
     const sections = folder && folder.kind !== "failed" ? folder.sections : [];
+    const indexId = folder && folder.kind !== "failed" ? folder.indexId : undefined;
+    // Another filter: positions mean other items, so start from the top with no selection.
+    if (indexId !== undefined && indexId !== this.#indexId) {
+      if (this.#indexId !== undefined) {
+        this.selected = undefined;
+        const list = this.renderRoot.querySelector("lit-virtualizer");
+        if (list) list.scrollTop = 0;
+      }
+      this.#indexId = indexId;
+    }
     this.#rows = layout(sections, this.columns, this.collapsed);
   }
 
@@ -251,6 +278,21 @@ export class BloomGallery extends LitElement {
     if (!collapsed.delete(path)) collapsed.add(path);
     this.collapsed = collapsed;
     this.#changed();
+  }
+
+  #filter(change: Partial<FilterEvent>) {
+    clearTimeout(this.#typing);
+    // Changing something else must not lose a name still waiting for the typing pause.
+    const typed = this.#name === undefined ? {} : { nameFilter: this.#name };
+    this.#name = undefined;
+    this.query = { ...this.query, ...typed, ...change };
+    this.dispatchEvent(new CustomEvent("bloom-filter", { detail: this.query }));
+  }
+
+  #typed(nameFilter: string) {
+    clearTimeout(this.#typing);
+    this.#name = nameFilter;
+    this.#typing = setTimeout(() => this.#filter({}), TYPING_MS);
   }
 
   #keydown(event: KeyboardEvent) {
@@ -315,9 +357,7 @@ export class BloomGallery extends LitElement {
       case "walking":
         return `Looking for images and videos… ${this.folder.total} found.`;
       case "ready":
-        return this.folder.total === 0
-          ? "No images or videos in this folder."
-          : `${this.folder.total} items`;
+        return this.folder.total === 0 ? emptyMessage(this.query) : `${this.folder.total} items`;
       case "failed":
         return `Bloom couldn't open this folder. ${this.folder.message}`;
       default:
@@ -328,19 +368,38 @@ export class BloomGallery extends LitElement {
   override render() {
     return html`<header>
         <span role="status">${this.#status()}</span>
-        <label>
-          Size
+        <div class="controls">
+          <label>
+            Show
+            <select
+              @change=${(event: Event) =>
+                this.#filter({ filter: (event.target as HTMLSelectElement).value as Filter })}
+            >
+              <option value="all">All</option>
+              <option value="images">Images</option>
+              <option value="videos">Videos</option>
+            </select>
+          </label>
           <input
-            type="range"
-            min="1"
-            max=${TILE_SIZES.length}
-            .value=${String(this.size)}
-            @input=${(event: Event) => {
-              this.size = Number((event.target as HTMLInputElement).value);
-              this.#changed();
-            }}
+            type="search"
+            aria-label="Filter by name"
+            placeholder="Filter by name"
+            @input=${(event: Event) => this.#typed((event.target as HTMLInputElement).value)}
           />
-        </label>
+          <label>
+            Size
+            <input
+              type="range"
+              min="1"
+              max=${TILE_SIZES.length}
+              .value=${String(this.size)}
+              @input=${(event: Event) => {
+                this.size = Number((event.target as HTMLInputElement).value);
+                this.#changed();
+              }}
+            />
+          </label>
+        </div>
       </header>
       <lit-virtualizer
         scroller
