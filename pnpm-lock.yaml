@@ -21,6 +21,9 @@ importers:
 
   views/gallery:
     dependencies:
+      '@srctool/bloom-protocol':
+        specifier: workspace:*
+        version: link:../../protocol
       '@srctool/bloom-shared':
         specifier: workspace:*
         version: link:../shared

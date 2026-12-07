@@ -157,9 +157,29 @@ impl ThumbQueue {
 
     /// Asks for thumbnails, most wanted first.
     pub fn request(&self, items: Vec<(ItemId, PathBuf)>, size: ThumbSize) -> RequestId {
+        self.request_with_failed(items, Vec::new(), size)
+    }
+
+    /// Like [`request`](Self::request), for a caller that already knows some of the ids it was
+    /// asked for have no file: they're reported as failed in the same request.
+    pub fn request_with_failed(
+        &self,
+        items: Vec<(ItemId, PathBuf)>,
+        failed: Vec<ItemId>,
+        size: ThumbSize,
+    ) -> RequestId {
         let mut state = self.shared.lock();
         state.next += 1;
         let id = RequestId(state.next);
+        for item in failed {
+            (self.shared.report)(Event::Thumb {
+                request: id,
+                id: item,
+                result: Err(ThumbError::Io {
+                    message: "the file isn't in the folder".to_owned(),
+                }),
+            });
+        }
         if items.is_empty() {
             (self.shared.report)(Event::Finished { request: id });
         } else {

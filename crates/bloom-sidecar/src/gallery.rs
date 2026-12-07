@@ -125,11 +125,11 @@ pub struct Gallery {
 }
 
 /// Every update leaves the data consistent, so a poisoned lock is still usable.
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn error(code: ErrorCode, message: impl Into<String>) -> RpcError {
+pub(crate) fn error(code: ErrorCode, message: impl Into<String>) -> RpcError {
     RpcError::with_message(code, message)
 }
 
@@ -181,7 +181,12 @@ impl Gallery {
     }
 
     /// Starts walking a folder, or returns the index already open on it.
-    pub fn open(&self, ctx: Context, params: OpenParams) -> Result<OpenResult, RpcError> {
+    pub fn open(
+        &self,
+        ctx: Context,
+        params: OpenParams,
+        replaced: impl FnOnce(),
+    ) -> Result<OpenResult, RpcError> {
         let filtered = params.filter.as_deref().is_some_and(|f| f != "all")
             || params.name_filter.is_some_and(|name| !name.is_empty());
         if filtered {
@@ -197,6 +202,7 @@ impl Gallery {
             _ => {
                 if let Some(old) = &state.current {
                     old.replaced.store(true, Ordering::Relaxed);
+                    replaced();
                 }
                 state.next += 1;
                 let open = Arc::new(Open {
@@ -223,6 +229,16 @@ impl Gallery {
                 .collect(),
             total: index.len(),
         })
+    }
+
+    /// Where the files of `ids` are; `None` for an id the index doesn't hold.
+    pub fn paths(&self, index_id: &str, ids: &[ItemId]) -> Result<Vec<Option<PathBuf>>, RpcError> {
+        let open = self.current(index_id)?;
+        let index = lock(&open.index);
+        Ok(ids
+            .iter()
+            .map(|id| index.get(id).map(|item| item.path.clone()))
+            .collect())
     }
 
     fn current(&self, index_id: &str) -> Result<Arc<Open>, RpcError> {

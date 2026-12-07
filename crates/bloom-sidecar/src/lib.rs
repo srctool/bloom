@@ -9,6 +9,7 @@
 //! command declared in `sprout.toml`, which the host passes on as `commands.execute`.
 
 mod gallery;
+mod thumbs;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -21,9 +22,16 @@ use serde_json::Value;
 use srctool_sprout::{Context, Sprout};
 
 use gallery::Gallery;
+use thumbs::{CancelParams, Thumbs, ThumbsParams};
 
 /// The methods the sidecar serves, each declared under `[[contributes.commands]]`.
-pub const COMMANDS: &[&str] = &["bloom.open", "bloom.items", "bloom.position"];
+pub const COMMANDS: &[&str] = &[
+    "bloom.open",
+    "bloom.items",
+    "bloom.position",
+    "bloom.thumbs",
+    "bloom.thumbs.cancel",
+];
 
 /// What the sidecar is started with.
 #[derive(Debug, Default, Clone)]
@@ -36,22 +44,44 @@ pub struct Config {
 /// The sidecar with every method Bloom serves. A function, not `main`, so tests can serve it
 /// over an in-memory pipe.
 pub fn sprout(config: Config) -> Sprout {
-    let gallery = Arc::new(Gallery::new(config));
+    let state = Arc::new(State {
+        gallery: Gallery::new(config),
+        thumbs: Thumbs::default(),
+    });
     Sprout::new().method("commands.execute", move |ctx, params| {
-        execute(gallery.clone(), ctx, params)
+        execute(state.clone(), ctx, params)
     })
 }
 
+struct State {
+    gallery: Gallery,
+    thumbs: Thumbs,
+}
+
 async fn execute(
-    gallery: Arc<Gallery>,
+    state: Arc<State>,
     ctx: Context,
     params: CommandsExecuteParams,
 ) -> Result<Value, RpcError> {
     let args = params.args.map_or(Value::Null, |args| args.0);
     match params.id.as_str() {
-        "bloom.open" => reply(gallery.open(ctx, read(args)?)?),
-        "bloom.items" => reply(gallery.items(read(args)?)?),
-        "bloom.position" => reply(gallery.position(read(args)?)?),
+        "bloom.open" => reply(
+            state
+                .gallery
+                .open(ctx, read(args)?, || state.thumbs.cancel_all())?,
+        ),
+        "bloom.items" => reply(state.gallery.items(read(args)?)?),
+        "bloom.position" => reply(state.gallery.position(read(args)?)?),
+        "bloom.thumbs" => {
+            let params: ThumbsParams = read(args)?;
+            let paths = |ids: &[_]| state.gallery.paths(&params.index_id, ids);
+            reply(state.thumbs.request(&ctx, &params, paths).await?)
+        }
+        "bloom.thumbs.cancel" => {
+            let params: CancelParams = read(args)?;
+            state.thumbs.cancel(&params);
+            reply(serde_json::Map::new())
+        }
         other => Err(RpcError::with_message(
             ErrorCode::MethodNotFound,
             format!("Bloom doesn't serve {other}."),

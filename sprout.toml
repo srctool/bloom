@@ -55,6 +55,16 @@ id = "bloom.position"
 part = "gallery"
 title = "Bloom: Find Item"
 
+[[contributes.commands]]
+id = "bloom.thumbs"
+part = "gallery"
+title = "Bloom: Make Thumbnails"
+
+[[contributes.commands]]
+id = "bloom.thumbs.cancel"
+part = "gallery"
+title = "Bloom: Cancel Thumbnails"
+
 [[contributes.openers]]
 part = "gallery"
 files = ["image/*", "video/*", "audio/*", "*.heic", "*.cr2", "*.cr3", "*.nef", "*.arw", "*.dng", "*.psd", "*.jxl", "*.exr", "*.mkv", "*.avi", "*.flac", "*.opus"]

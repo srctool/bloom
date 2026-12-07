@@ -93,3 +93,10 @@ One line per state change; `Ruling:` lines record decisions taken while building
 - Ruling: `bloom.items` returns at most 1000 items; filters other than `all` answer "not available" until M1-6; walk settings are the defaults until the settings are read — nothing built ahead — cost if wrong: none.
 - Open: the section notice for unreadable folders still isn't in the Protocol, so `bloom.open` doesn't send it.
 - Ruling: `jsonschema` (MIT, as Croft uses) is a test dependency of the sidecar; `cargo deny` passes — cost if wrong: none.
+- 2026-12-07 — M1-1 done: #50 squash-merged; #7 closed, card Done, ticked in #18.
+- 2026-12-07 — M1-3 wiring: `bloom.thumbs` and `bloom.thumbs.cancel` in the sidecar, delivered as events; the gallery shows the first screen's thumbnails in the fake host (`?sandbox=off`). PR open; #9 stays open for the targets.
+- 2026-12-07 — Release sidecar over 10,000 images, driven by a script (Apple M1 Pro, load average 6–11 from other work): peak 80, 68, 60 MB (NFR-5: under 80); first thumbnail 141, 152, 184, 141, 1062 ms; first 60 after 396, 608, 428, 481, 4185 ms (NFR-1: 500 ms); all 10,000 in 45–154 s. Not a reliable pass or fail: measure again on an idle machine.
+- Ruling: until the host serves `streams`, a thumbnail stream is delivered as `srctool.bloom.thumbs` events with `{ streamId, thumbs, done }`, up to 8 base64 WebP each (approved 2026-12-07; the Protocol note needs the line) — cancelling needs the `streamId` before the work ends, which results in the answer can't give — cost if wrong: replace the delivery on both sides.
+- Ruling: the thumbnail cache is `thumbs/` in the host's cache folder, 1 GiB; the cache size setting isn't read yet — no setting is declared — cost if wrong: users can't change the bound yet.
+- Ruling: `bloom.thumbs` takes at most 500 ids; an unknown id comes back as `bloom-thumb-decode-failed`; opening another folder cancels every stream — cost if wrong: none.
+- Ruling: licences checked — `base64` (MIT OR Apache-2.0); `image` also as a sidecar test dependency — cost if wrong: none.

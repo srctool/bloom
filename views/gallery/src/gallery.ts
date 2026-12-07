@@ -19,8 +19,15 @@ function describe(folder: FolderState | undefined): string {
   }
 }
 
+export interface Tile {
+  id: string;
+  name: string;
+  /** `undefined` until the thumbnail arrives, or when there is none. */
+  url: string | undefined;
+}
+
 export class BloomGallery extends LitElement {
-  static override properties = { folder: { attribute: false } };
+  static override properties = { folder: { attribute: false }, tiles: { attribute: false } };
 
   static override styles = css`
     :host {
@@ -28,17 +35,42 @@ export class BloomGallery extends LitElement {
       padding: 1rem;
       font-family: system-ui, sans-serif;
     }
+    ul {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      padding: 0;
+      list-style: none;
+    }
+    li,
+    img {
+      width: 96px;
+      height: 96px;
+      object-fit: contain;
+      background: #eee;
+      overflow: hidden;
+      font-size: 0.7rem;
+    }
   `;
 
   declare folder: FolderState | undefined;
+  declare tiles: Tile[];
 
   constructor() {
     super();
     this.folder = undefined;
+    this.tiles = [];
   }
 
   override render() {
-    return html`<p role="status">${describe(this.folder)}</p>`;
+    return html`<p role="status">${describe(this.folder)}</p>
+      <ul>
+        ${this.tiles.map(
+          (tile) => html`<li title=${tile.name}>
+            ${tile.url ? html`<img src=${tile.url} alt=${tile.name} />` : tile.name}
+          </li>`,
+        )}
+      </ul>`;
   }
 }
 
