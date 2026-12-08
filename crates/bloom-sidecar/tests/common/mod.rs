@@ -2,8 +2,8 @@
 // Copyright (C) 2026 Bloom contributors
 
 //! Plays the host over an in-memory pipe, as Croft's SDK tests do: it sends requests, answers
-//! `events.publish`, `storage.cachePath`, `projects.active` and `fs.streamUrl`, and keeps what was
-//! published.
+//! `events.publish`, `storage.cachePath`, `projects.active`, `fs.streamUrl` and the watch calls, and keeps
+//! what was published.
 
 #![allow(dead_code)] // each test binary uses its own part
 #![allow(clippy::unwrap_used)]
@@ -13,7 +13,7 @@ use std::time::Duration;
 use bloom_sidecar::Config;
 use croft_protocol::codec::MessageCodec;
 use croft_protocol::handshake::{self, IdRef, InitializeParams, SproutInfo};
-use croft_protocol::{Message, Request, Response};
+use croft_protocol::{Message, Notification, Request, Response};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use srctool_sprout::{Exit, SproutError};
@@ -29,6 +29,9 @@ pub struct Host {
     pub events: Vec<(String, Value)>,
     /// The address of every `fs.streamUrl` the sidecar asked for.
     pub streamed: Vec<String>,
+    /// The address of every `fs.watch`, and the id of every `fs.unwatch`.
+    pub watched: Vec<String>,
+    pub unwatched: Vec<String>,
     /// The cache folder the host hands out.
     pub cache: tempfile::TempDir,
 }
@@ -69,6 +72,23 @@ impl Host {
             self.send(Message::Response(answer)).await;
         }
         if let Message::Request(request) = &message
+            && request.method == "fs.watch"
+        {
+            let uri = request.params.clone().unwrap()["uri"].clone();
+            self.watched.push(uri.as_str().unwrap().to_owned());
+            let id = format!("w{}", self.watched.len());
+            let answer = request.clone().ok(json!({ "watchId": id }));
+            self.send(Message::Response(answer)).await;
+        }
+        if let Message::Request(request) = &message
+            && request.method == "fs.unwatch"
+        {
+            let id = request.params.clone().unwrap()["watchId"].clone();
+            self.unwatched.push(id.as_str().unwrap().to_owned());
+            let answer = request.clone().ok(Value::Null);
+            self.send(Message::Response(answer)).await;
+        }
+        if let Message::Request(request) = &message
             && request.method == "events.publish"
         {
             let params = request.params.clone().unwrap();
@@ -78,6 +98,11 @@ impl Host {
             self.send(Message::Response(answer)).await;
         }
         message
+    }
+
+    pub async fn notify(&mut self, method: &str, params: Value) {
+        let notification = Notification::new(method, Some(params));
+        self.send(Message::Notification(notification)).await;
     }
 
     pub async fn request(&mut self, method: &str, params: Option<Value>) -> Response {
@@ -121,6 +146,8 @@ pub fn start(config: Config) -> (Host, JoinHandle<Result<Exit, SproutError>>) {
         next_id: 0,
         events: Vec::new(),
         streamed: Vec::new(),
+        watched: Vec::new(),
+        unwatched: Vec::new(),
         cache: tempfile::tempdir().expect("temp"),
     };
     (host, task)

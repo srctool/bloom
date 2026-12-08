@@ -79,6 +79,13 @@ export interface IndexProgress {
   found: number;
   done: boolean;
 }
+export interface IndexChanged {
+  indexId: string;
+  /** New items, and items whose file was written again. */
+  added: Item[];
+  removed: string[];
+  renamed: { id: string; name: string }[];
+}
 /** View to view: the folders list asks the grid to show a section. */
 export interface JumpEvent {
   section: string;

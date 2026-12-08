@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { type FolderState, followFolder, PROGRESS_TOPIC } from "./folder.js";
+import { CHANGED_TOPIC, type FolderState, followFolder, PROGRESS_TOPIC } from "./folder.js";
 import { fakeSidecar } from "./sidecar.js";
 
 function fakeHost() {
@@ -38,7 +38,10 @@ test("FR-1 the count follows the walk and ends with the folders", async () => {
   const states: FolderState[] = [];
   const sidecar = fakeSidecar({ "bloom.open": () => opened(total) });
   await followFolder(host, sidecar, (state) => states.push(state));
-  assert.deepEqual(host.subscribed, [["events.subscribe", { topic: PROGRESS_TOPIC }]]);
+  assert.deepEqual(host.subscribed, [
+    ["events.subscribe", { topic: PROGRESS_TOPIC }],
+    ["events.subscribe", { topic: CHANGED_TOPIC }],
+  ]);
 
   total = 2;
   host.publish(PROGRESS_TOPIC, { indexId: "1", found: 2, done: false });
@@ -113,7 +116,7 @@ test("FR-7 a filter opens its own index and what was meant for the old one is dr
   host.publish(PROGRESS_TOPIC, { indexId: "1.1", found: 1, done: true });
   await settle();
   assert.equal(states.at(-1)?.kind, "ready");
-  assert.deepEqual(host.subscribed.length, 1, "one subscription for every filter");
+  assert.deepEqual(host.subscribed.length, 2, "the same two subscriptions for every filter");
 });
 
 test("FR-7 an answer for a filter that has been replaced is not shown", async () => {
@@ -137,4 +140,24 @@ test("FR-7 an answer for a filter that has been replaced is not shown", async ()
   await first;
   const last = states.at(-1);
   assert.equal(last?.kind === "failed" ? "" : last?.indexId, "1.2");
+});
+
+test("FR-11 a change to this index reads the folders again, even at the same count", async () => {
+  const host = fakeHost();
+  const seen: unknown[] = [];
+  const sidecar = fakeSidecar({ "bloom.open": () => opened(2) });
+  await followFolder(host, sidecar, (state, change) => {
+    seen.push([state.kind, change?.renamed.length]);
+  });
+  host.publish(PROGRESS_TOPIC, { indexId: "1", found: 2, done: true });
+  await settle();
+  const change = { indexId: "1", added: [], removed: [], renamed: [{ id: "a", name: "z.png" }] };
+  host.publish(CHANGED_TOPIC, { ...change, indexId: "other" });
+  host.publish(CHANGED_TOPIC, change);
+  await settle();
+  assert.deepEqual(seen, [
+    ["walking", undefined],
+    ["ready", undefined],
+    ["ready", 1],
+  ]);
 });

@@ -108,3 +108,25 @@ test("AC-3 the section of a position, to expand it on the way back", () => {
   assert.equal(sectionOf(sections, 2), "b");
   assert.equal(sectionOf(sections, 5), undefined);
 });
+
+test("FR-11 a renamed shown file is followed, and its address asked anew", async () => {
+  const { names, carousel } = fakes(["a", "b", "c"]);
+  await carousel.folder("1", 3);
+  await carousel.open(0);
+  // "a" was renamed so that it now sorts last.
+  names.splice(0, 3, "b", "c", "a");
+  await carousel.folder("1", 3, ["a"]);
+  assert.equal(carousel.position, 2);
+  assert.equal(carousel.item?.id, "a");
+  assert.deepEqual(carousel.media, { url: "u:a" });
+});
+
+test("FR-11 when the shown file is removed the carousel stays where it was", async () => {
+  const { names, carousel } = fakes(["a", "b", "c"]);
+  await carousel.folder("1", 3);
+  await carousel.open(1);
+  names.splice(1, 1);
+  await carousel.folder("1", 2, []);
+  assert.equal(carousel.position, 1);
+  assert.equal(carousel.item?.id, "c");
+});

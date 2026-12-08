@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (C) 2026 Bloom contributors
 
-import type { FilterEvent } from "@srctool/bloom-protocol";
+import type { FilterEvent, PositionResult } from "@srctool/bloom-protocol";
 /** The gallery view: connects the grid to Croft and the sidecar. */
 import {
   Carousel,
@@ -109,17 +109,29 @@ croft.ready.then(async () => {
   });
 
   let shown = "";
-  const following = followFolder(croft, sidecar, (folder) => {
+  const following = followFolder(croft, sidecar, (folder, change) => {
     gallery.folder = folder;
     if (folder.kind === "failed") return;
     grid.open(folder.indexId);
     // New files shift the positions after them, and another filter changes them all.
     const now = `${folder.indexId}:${folder.total}`;
-    if (now !== shown) {
-      shown = now;
-      grid.moved();
-      gallery.invalidate();
-      carousel.folder(folder.indexId, folder.total).catch(report);
+    if (now === shown && !change) return;
+    shown = now;
+    const stale = change && [...change.added, ...change.renamed].map((each) => each.id);
+    // The selection stays with its file, which may now be elsewhere (FR-11).
+    const selected = change && gallery.selection;
+    const kept = selected === undefined ? undefined : grid.item(selected)?.id;
+    if (stale) grid.stale(stale);
+    grid.moved();
+    gallery.invalidate();
+    carousel.folder(folder.indexId, folder.total, stale).catch(report);
+    if (stale && carousel.item && stale.includes(carousel.item.id)) info.refresh().catch(report);
+    if (selected !== undefined) {
+      const params = { indexId: folder.indexId, id: kept ?? "" };
+      sidecar.call("bloom.position", params).then(
+        (result) => gallery.select((result as PositionResult).index),
+        () => gallery.select(undefined),
+      );
     }
   });
   gallery.addEventListener("bloom-filter", (event) => {
