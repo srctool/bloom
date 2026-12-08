@@ -123,3 +123,16 @@ test("FR-4 items that arrive for a folder no longer shown are ignored", async ()
   assert.equal(grid.item(0), undefined);
   assert.equal(requests.length, 0);
 });
+
+test("FR-11 a rewritten file's thumbnail is asked again, keeping the old until then", async () => {
+  const { grid, requests } = fakes();
+  grid.open("1");
+  await grid.show([0, 1], [], 2);
+  requests[0]?.show("i0", "data:old");
+  requests[0]?.show("i1", "data:1");
+  grid.stale(["i0"]);
+  grid.moved();
+  assert.equal(grid.thumb("i0"), "data:old");
+  await grid.show([0, 1], [], 2);
+  assert.deepEqual(requests[1]?.ids, ["i0"]);
+});

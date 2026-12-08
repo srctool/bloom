@@ -26,7 +26,11 @@ pub struct ItemId(String);
 
 impl ItemId {
     fn of(path: &Path) -> Self {
-        let digest = Sha256::digest(path.as_os_str().as_encoded_bytes());
+        Self::hashed(path.as_os_str().as_encoded_bytes())
+    }
+
+    fn hashed(bytes: &[u8]) -> Self {
+        let digest = Sha256::digest(bytes);
         Self(digest[..16].iter().map(|b| format!("{b:02x}")).collect())
     }
 
@@ -87,7 +91,7 @@ impl Query {
         self.kind.is_none() && self.name.is_empty()
     }
 
-    fn matches(&self, item: &Item) -> bool {
+    pub fn matches(&self, item: &Item) -> bool {
         self.kind.is_none_or(|kind| kind == item.kind)
             && (self.name.is_empty() || fold(&item.name).collect::<String>().contains(&self.name))
     }
@@ -107,6 +111,23 @@ type SectionKey = (FolderKey, PathBuf);
 type ItemKey = (NameKey, OsString);
 
 /// The items of one root.
+/// What an update did to the index (`bloom.index.changed`).
+#[derive(Debug, Default)]
+pub struct Change {
+    /// New items, and items whose file was written again.
+    pub added: Vec<ItemId>,
+    /// As they were.
+    pub removed: Vec<Item>,
+    /// A file renamed in its folder keeps its id: how it was, and the id.
+    pub renamed: Vec<(Item, ItemId)>,
+}
+
+impl Change {
+    pub fn is_empty(&self) -> bool {
+        self.added.is_empty() && self.removed.is_empty() && self.renamed.is_empty()
+    }
+}
+
 #[derive(Debug)]
 pub struct Index {
     root: PathBuf,
@@ -135,6 +156,11 @@ impl Index {
 
     /// Adds a file, or updates it if it's already there. `None` if it isn't below the root.
     pub fn insert(&mut self, file: MediaFile) -> Option<ItemId> {
+        self.put(file, None)
+    }
+
+    /// [`Self::insert`], with the id a renamed file keeps.
+    fn put(&mut self, file: MediaFile, kept: Option<ItemId>) -> Option<ItemId> {
         let relative = file.path.strip_prefix(&self.root).ok()?;
         let name = relative.file_name()?.to_os_string();
         let folder = relative.parent().unwrap_or(Path::new("")).to_path_buf();
@@ -142,7 +168,13 @@ impl Index {
         let display = name.to_string_lossy().into_owned();
         let section_key = (FolderKey::new(&folder), folder);
         let item_key = (NameKey::new(&display), name);
-        let id = ItemId::of(&file.path);
+        let there = self
+            .sections
+            .get(&section_key)
+            .and_then(|s| s.get(&item_key));
+        let id = kept
+            .or_else(|| there.map(|item| item.id.clone()))
+            .unwrap_or_else(|| self.unused_id(&file.path));
         let item = Item {
             id: id.clone(),
             section,
@@ -158,6 +190,111 @@ impl Index {
             .insert(item_key.clone(), item);
         self.ids.insert(id.clone(), (section_key, item_key));
         Some(id)
+    }
+
+    /// The path's id, unless a file renamed away from that path still holds it.
+    fn unused_id(&self, path: &Path) -> ItemId {
+        let mut id = ItemId::of(path);
+        let mut bytes = path.as_os_str().as_encoded_bytes().to_vec();
+        while self.ids.contains_key(&id) {
+            bytes.push(0);
+            id = ItemId::hashed(&bytes);
+        }
+        id
+    }
+
+    fn remove(&mut self, id: &ItemId) {
+        let Some((section, item)) = self.ids.remove(id) else {
+            return;
+        };
+        if let Some(items) = self.sections.get_mut(&section) {
+            items.remove(&item);
+            if items.is_empty() {
+                self.sections.remove(&section);
+            }
+        }
+    }
+
+    /// Makes the index agree with what `walk_changed` found at and below `changed` (everything
+    /// when there are no paths).
+    pub fn apply(
+        &mut self,
+        changed: &[PathBuf],
+        found: Vec<MediaFile>,
+        issues: &[WalkIssue],
+    ) -> Change {
+        let within =
+            |path: &Path| changed.is_empty() || changed.iter().any(|c| path.starts_with(c));
+        let mut before: HashMap<PathBuf, Item> = self
+            .sections
+            .values()
+            .flat_map(BTreeMap::values)
+            .filter(|item| within(&item.path))
+            .map(|item| (item.path.clone(), item.clone()))
+            .collect();
+        let mut new = Vec::new();
+        let mut written = Vec::new();
+        for file in found {
+            match before.remove(&file.path) {
+                Some(old) => {
+                    if (old.kind, old.size, old.modified) != (file.kind, file.size, file.modified) {
+                        written.push(file);
+                    }
+                }
+                None => new.push(file),
+            }
+        }
+        // What's left of `before` is gone.
+        let gone: Vec<Item> = before.into_values().collect();
+
+        // A rename leaves the folder, size and time alone. Only a pair with no other candidate
+        // counts: a wrong guess would show one file's place as another's.
+        let alike = |old: &Item, file: &MediaFile| {
+            old.path.parent() == file.path.parent()
+                && old.modified.is_some()
+                && (old.kind, old.size, old.modified) == (file.kind, file.size, file.modified)
+        };
+        let mut kept: Vec<Option<usize>> = vec![None; new.len()];
+        for (n, file) in new.iter().enumerate() {
+            let mut olds = gone.iter().enumerate().filter(|(_, old)| alike(old, file));
+            if let (Some((g, old)), None) = (olds.next(), olds.next())
+                && new.iter().filter(|other| alike(old, other)).count() == 1
+            {
+                kept[n] = Some(g);
+            }
+        }
+
+        for item in &gone {
+            self.remove(&item.id);
+        }
+        self.unreadable
+            .retain(|key| !within(&self.root.join(&key.1)));
+        for issue in issues {
+            self.record(issue);
+        }
+
+        let mut change = Change::default();
+        for (file, kept) in new.into_iter().zip(&kept) {
+            let old = kept.map(|g| gone[g].clone());
+            let Some(id) = self.put(file, old.as_ref().map(|old| old.id.clone())) else {
+                continue;
+            };
+            match old {
+                Some(old) => change.renamed.push((old, id)),
+                None => change.added.push(id),
+            }
+        }
+        for file in written {
+            change.added.extend(self.insert(file));
+        }
+        let renamed: Vec<usize> = kept.into_iter().flatten().collect();
+        change.removed = gone
+            .into_iter()
+            .enumerate()
+            .filter(|(g, _)| !renamed.contains(g))
+            .map(|(_, item)| item)
+            .collect();
+        change
     }
 
     /// Notes a problem the walk reported. Only unreadable folders and files change what's

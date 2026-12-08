@@ -11,19 +11,22 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
 use bloom_core::index::{Index, Item, ItemId, Query};
-use bloom_core::walk::{MediaKind, WalkEvent, WalkOptions, walk_with};
+use bloom_core::walk::{MediaKind, WalkEvent, WalkOptions, walk_changed, walk_with};
 use croft_protocol::{ErrorCode, RpcError};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use srctool_sprout::Context;
 use tokio::sync::mpsc;
 
-use crate::Config;
+use crate::{Config, watch};
 
 /// The host only delivers topics that start with the sprout's id, so the protocol's
 /// `bloom.index.progress` is published under it.
 const PROGRESS_TOPIC: &str = "srctool.bloom.index.progress";
 const PROGRESS_EVERY: Duration = Duration::from_millis(100);
+/// Notices arriving this close together are read once.
+const SETTLE: Duration = Duration::from_millis(100);
+pub const CHANGED_TOPIC: &str = "srctool.bloom.index.changed";
 /// Most items one `bloom.items` returns, well inside the 16 MiB frame limit.
 const MAX_ITEMS: usize = 1000;
 /// Filtered indexes kept besides the whole one, the least recently asked for dropped first:
@@ -118,6 +121,10 @@ struct Open {
     replaced: AtomicBool,
     walked: AtomicBool,
     filters: Mutex<Filters>,
+    /// What the host says changed; no paths means everything.
+    changes: mpsc::UnboundedSender<Vec<PathBuf>>,
+    /// The host's watch on this folder.
+    watch: Mutex<Option<String>>,
 }
 
 /// The filtered indexes of the open folder. Each has its own id, so one view filtering doesn't
@@ -159,6 +166,70 @@ impl Open {
         found.map(|(_, query)| query.clone())
     }
 
+    /// Every index id that views may be reading, with its filter.
+    fn ids(&self) -> Vec<(String, Query)> {
+        let mut ids = vec![(self.id.clone(), Query::default())];
+        ids.extend(lock(&self.filters).kept.iter().cloned());
+        ids
+    }
+
+    /// Reads what is at `changed` now, and says what that means for each index.
+    fn update(&self, changed: &[PathBuf]) -> Vec<Value> {
+        let mut files = Vec::new();
+        let mut issues = Vec::new();
+        let walked = walk_changed(&self.root, &WalkOptions::default(), changed, |event| {
+            match event {
+                WalkEvent::File(file) => files.push(file),
+                WalkEvent::Issue(issue) => issues.push(issue),
+            }
+            ControlFlow::Continue(())
+        });
+        // A folder that has gone has nothing left in it.
+        let changed = if walked.is_err() { &[] } else { changed };
+        let ids = self.ids();
+        let mut index = lock(&self.index);
+        let change = index.apply(changed, files, &issues);
+        if change.is_empty() {
+            return Vec::new();
+        }
+        let mut events = Vec::new();
+        for (index_id, query) in ids {
+            let seen = |id: &ItemId| index.get(id).filter(|item| query.matches(item));
+            let mut added: Vec<WireItem> = change
+                .added
+                .iter()
+                .filter_map(|id| seen(id).map(WireItem::from))
+                .collect();
+            let mut removed: Vec<&str> = change
+                .removed
+                .iter()
+                .filter(|item| query.matches(item))
+                .map(|item| item.id.as_str())
+                .collect();
+            let mut renamed = Vec::new();
+            for (old, id) in &change.renamed {
+                // A new name can bring a file into a name filter or take it out.
+                match (query.matches(old), seen(id)) {
+                    (true, Some(new)) => {
+                        renamed.push(json!({ "id": id.as_str(), "name": new.name }));
+                    }
+                    (false, Some(new)) => added.push(WireItem::from(new)),
+                    (true, None) => removed.push(old.id.as_str()),
+                    (false, None) => {}
+                }
+            }
+            if !(added.is_empty() && removed.is_empty() && renamed.is_empty()) {
+                events.push(json!({
+                    "indexId": index_id,
+                    "added": added,
+                    "removed": removed,
+                    "renamed": renamed,
+                }));
+            }
+        }
+        events
+    }
+
     fn progress(&self, index_id: &str, query: &Query, done: bool) -> Value {
         let found = lock(&self.index).len_matching(query);
         json!({ "indexId": index_id, "found": found, "done": done })
@@ -181,9 +252,9 @@ fn query(filter: Option<&str>, name: Option<&str>) -> Result<Query, RpcError> {
     Ok(Query::new(kind, name.unwrap_or_default()))
 }
 
-async fn publish(ctx: &Context, payload: Value) {
-    let event = json!({ "topic": PROGRESS_TOPIC, "payload": payload });
-    // Progress is advisory: a host that refuses it doesn't stop anything.
+async fn publish(ctx: &Context, topic: &str, payload: Value) {
+    let event = json!({ "topic": topic, "payload": payload });
+    // Events are advisory: a host that refuses one doesn't stop anything.
     let _: Result<Value, RpcError> = ctx.client.call("events.publish", &event).await;
 }
 
@@ -270,8 +341,10 @@ impl Gallery {
                 if let Some(old) = &state.current {
                     old.replaced.store(true, Ordering::Relaxed);
                     replaced();
+                    unwatch(ctx.clone(), old.clone());
                 }
                 state.next += 1;
+                let (changes, changed) = mpsc::unbounded_channel();
                 let open = Arc::new(Open {
                     id: state.next.to_string(),
                     index: Mutex::new(Index::new(&root)),
@@ -279,7 +352,12 @@ impl Gallery {
                     replaced: AtomicBool::new(false),
                     walked: AtomicBool::new(false),
                     filters: Mutex::default(),
+                    changes,
+                    watch: Mutex::default(),
                 });
+                // Watching starts before the walk, so nothing slips between them.
+                start_updates(ctx.clone(), &open, changed);
+                self.start_watch(ctx.clone(), open.clone());
                 start_walk(ctx.clone(), open.clone());
                 state.current = Some(open.clone());
                 open
@@ -291,7 +369,7 @@ impl Gallery {
         if open.walked.load(Ordering::SeqCst) {
             // Whoever opens now was too late for the walk's last event.
             let done = open.progress(&index_id, &query, true);
-            tokio::spawn(async move { publish(&ctx, done).await });
+            tokio::spawn(async move { publish(&ctx, PROGRESS_TOPIC, done).await });
         }
         let index = lock(&open.index);
         Ok(OpenResult {
@@ -306,6 +384,71 @@ impl Gallery {
                 .collect(),
             total: index.len_matching(&query),
         })
+    }
+
+    fn start_watch(&self, ctx: Context, open: Arc<Open>) {
+        let project = self.config.project.as_deref();
+        let Some(folder) = project.and_then(|p| below(p, &open.root)) else {
+            return;
+        };
+        tokio::spawn(async move {
+            match watch::start(&ctx, &folder).await {
+                Ok(id) => {
+                    *lock(&open.watch) = Some(id);
+                    // Another folder may have been opened while the host answered.
+                    if open.replaced.load(Ordering::SeqCst) {
+                        unwatch(ctx, open);
+                    }
+                }
+                Err(refused) => eprintln!("bloom-sidecar: no watching: {refused:?}"),
+            }
+        });
+    }
+
+    /// `fs.changed`: reads the named paths again, if they are in the open folder.
+    pub fn changed(&self, params: &Value) {
+        let (Some(project), Some(open)) = (self.config.project.as_deref(), self.opened()) else {
+            return;
+        };
+        let named: Vec<PathBuf> = params["paths"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|uri| watch::path(project, uri.as_str()?))
+            .collect();
+        // A host may name only where a renamed file went, not where it was.
+        if params["kind"] == json!("renamed") && named.len() < 2 {
+            self.rescan();
+            return;
+        }
+        if named.iter().any(|path| open.root.starts_with(path)) {
+            self.rescan();
+            return;
+        }
+        let inside: Vec<PathBuf> = named
+            .into_iter()
+            .filter(|path| {
+                // Hidden files are never listed, and `.git` alone would be a constant stream.
+                path.strip_prefix(&open.root).is_ok_and(|below| {
+                    !below
+                        .components()
+                        .any(|part| part.as_os_str().as_encoded_bytes().starts_with(b"."))
+                })
+            })
+            .collect();
+        if !inside.is_empty() {
+            let _ = open.changes.send(inside);
+        }
+    }
+
+    pub fn rescan(&self) {
+        if let Some(open) = self.opened() {
+            let _ = open.changes.send(Vec::new());
+        }
+    }
+
+    fn opened(&self) -> Option<Arc<Open>> {
+        lock(&self.state).current.clone()
     }
 
     /// Where the files of `ids` are; `None` for an id the index doesn't hold.
@@ -324,13 +467,8 @@ impl Gallery {
         let unknown = || error(ErrorCode::NotFound, "That item isn't in the index.");
         let path = self.item(id)?.path;
         let project = self.config.project.as_deref().ok_or_else(unknown)?;
-        let parts: Option<Vec<&str>> = path
-            .strip_prefix(project)
-            .map_err(|_| unknown())?
-            .components()
-            .map(|part| part.as_os_str().to_str())
-            .collect();
-        parts.map(|parts| parts.join("/")).ok_or_else(|| {
+        path.strip_prefix(project).map_err(|_| unknown())?;
+        below(project, &path).ok_or_else(|| {
             error(
                 ErrorCode::NotAvailable,
                 "The file's name can't be written as an address.",
@@ -373,19 +511,69 @@ impl Gallery {
     }
 }
 
+/// `path` as the host writes it: below the project, with `/` on every OS.
+fn below(project: &Path, path: &Path) -> Option<String> {
+    let parts: Option<Vec<&str>> = path
+        .strip_prefix(project)
+        .ok()?
+        .components()
+        .map(|part| part.as_os_str().to_str())
+        .collect();
+    parts.map(|parts| parts.join("/"))
+}
+
+fn unwatch(ctx: Context, open: Arc<Open>) {
+    if let Some(id) = lock(&open.watch).take() {
+        tokio::spawn(async move { watch::stop(&ctx, &id).await });
+    }
+}
+
+/// Applies changes one batch at a time, once the walk has ended.
+fn start_updates(
+    ctx: Context,
+    open: &Arc<Open>,
+    mut changes: mpsc::UnboundedReceiver<Vec<PathBuf>>,
+) {
+    // Weak, so a replaced folder is freed and its channel closes.
+    let open = Arc::downgrade(open);
+    tokio::spawn(async move {
+        while let Some(mut paths) = changes.recv().await {
+            loop {
+                tokio::time::sleep(SETTLE).await;
+                match open.upgrade() {
+                    Some(open) if open.replaced.load(Ordering::SeqCst) => return,
+                    Some(open) if open.walked.load(Ordering::SeqCst) => break,
+                    Some(_) => {}
+                    None => return,
+                }
+            }
+            while let Ok(more) = changes.try_recv() {
+                if paths.is_empty() || more.is_empty() {
+                    paths.clear();
+                } else {
+                    paths.extend(more);
+                }
+            }
+            let Some(open) = open.upgrade() else { return };
+            let events = tokio::task::spawn_blocking(move || open.update(&paths)).await;
+            for event in events.unwrap_or_default() {
+                publish(&ctx, CHANGED_TOPIC, event).await;
+            }
+        }
+    });
+}
+
 /// Walks on a thread of its own, publishing progress now and then and once at the end.
 fn start_walk(ctx: Context, open: Arc<Open>) {
     let (progress, mut published) = mpsc::unbounded_channel::<Value>();
     tokio::spawn(async move {
         while let Some(payload) = published.recv().await {
-            publish(&ctx, payload).await;
+            publish(&ctx, PROGRESS_TOPIC, payload).await;
         }
     });
     std::thread::spawn(move || {
         let report = |done: bool| {
-            let mut ids = vec![(open.id.clone(), Query::default())];
-            ids.extend(lock(&open.filters).kept.iter().cloned());
-            for (id, query) in ids {
+            for (id, query) in open.ids() {
                 let _ = progress.send(open.progress(&id, &query, done));
             }
         };

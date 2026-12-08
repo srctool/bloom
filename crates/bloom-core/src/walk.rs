@@ -107,6 +107,18 @@ pub fn walk(root: &Path, options: &WalkOptions) -> Result<Walk, WalkError> {
 pub fn walk_with(
     root: &Path,
     options: &WalkOptions,
+    visit: impl FnMut(WalkEvent) -> ControlFlow<()>,
+) -> Result<(), WalkError> {
+    walk_changed(root, options, &[], visit)
+}
+
+/// Like [`walk_with`], for only what is at or below the paths in `changed` (all of it when there
+/// are none). The same rules apply as to a whole walk, since it starts at the root and merely
+/// doesn't descend elsewhere.
+pub fn walk_changed(
+    root: &Path,
+    options: &WalkOptions,
+    changed: &[PathBuf],
     mut visit: impl FnMut(WalkEvent) -> ControlFlow<()>,
 ) -> Result<(), WalkError> {
     let meta = std::fs::metadata(root).map_err(|source| WalkError::Root {
@@ -120,6 +132,7 @@ pub fn walk_with(
     }
 
     let gitignore = options.follow_gitignore;
+    let only = changed.to_vec();
     let walker = ignore::WalkBuilder::new(root)
         .hidden(!options.include_hidden)
         .follow_links(options.follow_links)
@@ -132,7 +145,14 @@ pub fn walk_with(
         .ignore(false)
         // A plain folder (not a repository) with a `.gitignore` still means "skip these".
         .require_git(false)
-        .filter_entry(|entry| entry.file_name() != ".git")
+        .filter_entry(move |entry| {
+            let path = entry.path();
+            entry.file_name() != ".git"
+                && (only.is_empty()
+                    || only
+                        .iter()
+                        .any(|c| path.starts_with(c) || c.starts_with(path)))
+        })
         .build();
 
     for entry in walker {

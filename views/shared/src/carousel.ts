@@ -73,13 +73,20 @@ export class Carousel {
       });
   }
 
-  /** The folder on screen, or its filter, or the number of items in it changed. */
-  async folder(indexId: string, total: number): Promise<void> {
-    if (indexId === this.#indexId && total === this.#total) return;
+  /**
+   * The folder on screen, or its filter, or the number of items in it changed; or files did, and
+   * then `stale` names those written again or renamed.
+   */
+  async folder(indexId: string, total: number, stale?: readonly string[]): Promise<void> {
+    if (!stale && indexId === this.#indexId && total === this.#total) return;
     this.#indexId = indexId;
     this.#total = total;
     this.#window.open(indexId);
     this.#window.moved();
+    if (stale) {
+      this.#window.stale(stale);
+      this.#urls.forget(stale);
+    }
     const position = this.#position;
     if (position === undefined) return;
     if (total === 0) {

@@ -43,6 +43,11 @@ export class MediaUrls {
     return this.#held.get(id);
   }
 
+  /** The addresses of these files may have changed with them. */
+  forget(ids: readonly string[]): void {
+    for (const id of ids) this.#held.delete(id);
+  }
+
   /** Gets the addresses of `items`, the shown one first. */
   async want(items: readonly Item[]): Promise<void> {
     for (const item of items) {

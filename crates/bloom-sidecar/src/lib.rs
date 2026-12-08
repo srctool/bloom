@@ -12,6 +12,7 @@ mod gallery;
 mod info;
 mod media;
 mod thumbs;
+mod watch;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -55,9 +56,20 @@ pub fn sprout(config: Config) -> Sprout {
         gallery: Gallery::new(config),
         thumbs: Thumbs::default(),
     });
-    Sprout::new().method("commands.execute", move |ctx, params| {
-        execute(state.clone(), ctx, params)
-    })
+    let (changed, rescan) = (state.clone(), state.clone());
+    Sprout::new()
+        .method("commands.execute", move |ctx, params| {
+            execute(state.clone(), ctx, params)
+        })
+        .notification("fs.changed", move |_, params: Value| {
+            let state = changed.clone();
+            async move { state.gallery.changed(&params) }
+        })
+        // The host lost track: anything may be different.
+        .notification("fs.rescan", move |_, _: Value| {
+            let state = rescan.clone();
+            async move { state.gallery.rescan() }
+        })
 }
 
 struct State {

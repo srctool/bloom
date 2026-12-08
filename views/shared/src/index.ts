@@ -12,7 +12,13 @@ export {
   onFilter,
   sendFilter,
 } from "./filter.js";
-export { type FolderState, type Following, followFolder, PROGRESS_TOPIC } from "./folder.js";
+export {
+  CHANGED_TOPIC,
+  type FolderState,
+  type Following,
+  followFolder,
+  PROGRESS_TOPIC,
+} from "./folder.js";
 export { bytes, duration, type Info, ItemInfo, infoRows, type Played } from "./info.js";
 export { folderName, JUMP_TOPIC, jumpTarget, onJump, sendJump } from "./jump.js";
 export {

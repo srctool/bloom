@@ -49,6 +49,14 @@ export class GridWindow {
     this.#items.clear();
   }
 
+  /** These files were written again or renamed: ask anew, showing the old thumbnail until then. */
+  stale(ids: readonly string[]): void {
+    for (const id of ids) {
+      const held = this.#urls.get(id);
+      if (held) held.size = 0;
+    }
+  }
+
   item(position: number): Item | undefined {
     return this.#items.get(position);
   }

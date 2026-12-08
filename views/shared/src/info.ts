@@ -80,6 +80,13 @@ export class ItemInfo {
     return this.#value;
   }
 
+  /** The file changed: read it again. */
+  refresh(): Promise<void> {
+    const id = this.#id;
+    this.#id = undefined;
+    return this.show(id);
+  }
+
   /** `undefined` when there's nothing to tell about: no item, or the panel is closed. */
   async show(id: string | undefined): Promise<void> {
     if (id === this.#id) return;

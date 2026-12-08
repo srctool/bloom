@@ -203,6 +203,17 @@ export class BloomGallery extends LitElement {
   }
 
   /** New items or thumbnails arrived. */
+  /** The position of the selected tile. */
+  get selection(): number | undefined {
+    return this.selected;
+  }
+
+  /** Moves the selection without scrolling, for a file that changed position. */
+  select(position: number | undefined) {
+    this.selected = position;
+    this.refresh();
+  }
+
   refresh() {
     this.requestUpdate();
     this.renderRoot.querySelector("lit-virtualizer")?.requestUpdate();

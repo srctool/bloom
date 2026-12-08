@@ -221,6 +221,46 @@
         }
       }
     },
+    "IndexChanged": {
+      "type": "object",
+      "required": ["indexId", "added", "removed", "renamed"],
+      "additionalProperties": false,
+      "properties": {
+        "indexId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "added": {
+          "description": "New items, and items whose file was written again.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Item"
+          }
+        },
+        "removed": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "renamed": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "name"],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
     "InfoParams": {
       "type": "object",
       "required": ["id"],
