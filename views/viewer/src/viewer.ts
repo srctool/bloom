@@ -2,18 +2,24 @@
 // Copyright (C) 2026 Bloom contributors
 
 /**
- * The carousel (B3, FR-8): one item fitted to the window, a filmstrip, and zoom and pan. It shows
- * what it's given and reports what the user asks for; `Carousel` decides which item that is.
+ * The carousel (B3, B4, FR-8, FR-9): one item fitted to the window and a filmstrip, with zoom and
+ * pan for images and the webview's player for videos. It shows what it's given and reports what the
+ * user asks for; `Carousel` decides which item that is.
  */
 import {
+  cannotShow,
   fitted,
+  keptByControl,
   type Media,
   panned,
   type StripEntry,
+  speeds,
+  togglePlay,
   type Zoom,
   zoomed,
 } from "@srctool/bloom-shared";
 import { css, html, LitElement, nothing, type PropertyValues } from "lit";
+import { keyed } from "lit/directives/keyed.js";
 
 /** Loading longer than this shows a spinner over the last image. */
 const SLOW_MS = 300;
@@ -43,6 +49,8 @@ export class BloomViewer extends LitElement {
     slow: { state: true },
     broken: { state: true },
     notice: { state: true },
+    loop: { state: true },
+    speed: { state: true },
   };
 
   static override styles = css`
@@ -85,6 +93,11 @@ export class BloomViewer extends LitElement {
       left: 50%;
       max-width: none;
       user-select: none;
+    }
+    .stage video {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
     }
     .message {
       position: absolute;
@@ -169,6 +182,9 @@ export class BloomViewer extends LitElement {
   declare private slow: boolean;
   declare private broken: boolean;
   declare private notice: string;
+  /** Loop and speed stay as chosen from one video to the next. */
+  declare private loop: boolean;
+  declare private speed: number;
 
   #wanted: string | undefined;
   #timer: ReturnType<typeof setTimeout> | undefined;
@@ -192,6 +208,8 @@ export class BloomViewer extends LitElement {
     this.slow = false;
     this.broken = false;
     this.notice = "";
+    this.loop = false;
+    this.speed = 1;
     this.addEventListener("keydown", (event) => this.#keydown(event));
   }
 
@@ -216,14 +234,20 @@ export class BloomViewer extends LitElement {
     if (changed.has("item") || changed.has("media")) this.#load();
   }
 
+  get #url(): string | undefined {
+    const { item, media } = this;
+    return item && item.kind !== "audio" && media && "url" in media ? media.url : undefined;
+  }
+
   /** The new image replaces the old one only once it has arrived, so stepping doesn't flash. */
   #load() {
     const { item, media } = this;
-    const url = item?.kind === "image" && media && "url" in media ? media.url : undefined;
+    const url = this.#url;
     if (url === this.#wanted) return;
+    // The player of the file being left goes away; keep the keys working if it had them.
+    if (this.shadowRoot?.activeElement?.tagName === "VIDEO") this.focus();
     this.#wanted = url;
-    clearTimeout(this.#timer);
-    this.slow = false;
+    this.#arrived();
     this.broken = false;
     this.notice = "";
     if (url === undefined) {
@@ -231,28 +255,46 @@ export class BloomViewer extends LitElement {
       if (item && (item.kind !== "image" || media)) this.picture = undefined;
       return;
     }
-    this.#timer = setTimeout(() => {
-      this.slow = true;
-    }, SLOW_MS);
+    this.#waiting();
+    if (item?.kind === "video") {
+      this.picture = undefined;
+      return;
+    }
     const name = item?.name ?? "";
     const loading = new Image();
-    const done = () => {
-      clearTimeout(this.#timer);
-      this.slow = false;
-    };
     loading.onload = () => {
       if (url !== this.#wanted) return;
-      done();
+      this.#arrived();
       this.view = undefined;
       this.picture = { url, name, width: loading.naturalWidth, height: loading.naturalHeight };
     };
     loading.onerror = () => {
       if (url !== this.#wanted) return;
-      done();
-      this.picture = undefined;
-      this.broken = true;
+      this.#failed();
     };
     loading.src = url;
+  }
+
+  #waiting() {
+    clearTimeout(this.#timer);
+    this.#timer = setTimeout(() => {
+      this.slow = true;
+    }, SLOW_MS);
+  }
+
+  #arrived() {
+    clearTimeout(this.#timer);
+    this.slow = false;
+  }
+
+  #failed() {
+    this.#arrived();
+    this.picture = undefined;
+    this.broken = true;
+  }
+
+  get #video(): HTMLVideoElement | null {
+    return this.renderRoot.querySelector("video");
   }
 
   #emit(name: string, detail?: unknown) {
@@ -289,10 +331,14 @@ export class BloomViewer extends LitElement {
   }
 
   #keydown(event: KeyboardEvent) {
+    const target = event.composedPath()[0] as Element;
+    if (keptByControl(event.key, target.tagName)) return;
+    const video = this.#video;
     const command = event.metaKey || event.ctrlKey;
     if (command && (event.key === "+" || event.key === "=")) this.#zoomBy(STEP);
     else if (command && event.key === "-") this.#zoomBy(1 / STEP);
     else if (command || event.altKey) return;
+    else if (video && (event.key === " " || event.key === "Enter")) togglePlay(video);
     else if (event.key === "ArrowLeft") this.#emit("bloom-step", -1);
     else if (event.key === "ArrowRight") this.#emit("bloom-step", 1);
     else if (event.key === "Escape") this.#emit("bloom-close");
@@ -321,7 +367,7 @@ export class BloomViewer extends LitElement {
   };
 
   #down(event: PointerEvent) {
-    if (event.button !== 0 || (event.target as Element).closest("button")) return;
+    if (event.button !== 0 || (event.target as Element).closest("button, video")) return;
     (event.currentTarget as Element).setPointerCapture(event.pointerId);
     this.#drag = { x: event.clientX, y: event.clientY };
   }
@@ -330,6 +376,34 @@ export class BloomViewer extends LitElement {
     if (!this.#drag) return;
     this.#pan(event.clientX - this.#drag.x, event.clientY - this.#drag.y);
     this.#drag = { x: event.clientX, y: event.clientY };
+  }
+
+  /** The webview's own controls give play, pause, scrubbing and volume; loop and speed are ours. */
+  #player(url: string, name: string) {
+    return keyed(
+      url,
+      html`<video
+        src=${url}
+        aria-label=${name}
+        controls
+        playsinline
+        preload="auto"
+        .loop=${this.loop}
+        .defaultPlaybackRate=${this.speed}
+        .playbackRate=${this.speed}
+        @loadedmetadata=${(event: Event) => {
+          if (cannotShow(event.target as HTMLVideoElement)) this.#failed();
+        }}
+        @loadeddata=${this.#arrived}
+        @canplay=${this.#arrived}
+        @playing=${this.#arrived}
+        @waiting=${this.#waiting}
+        @error=${this.#failed}
+        @ratechange=${(event: Event) => {
+          this.speed = (event.target as HTMLVideoElement).playbackRate;
+        }}
+      ></video>`,
+    );
   }
 
   #picture() {
@@ -344,13 +418,52 @@ export class BloomViewer extends LitElement {
       />`;
     }
     if (!item) return nothing;
-    if (this.broken || (media && "error" in media)) {
+    if (media && "error" in media) {
       return html`<div class="message">Couldn't show ${item.name}.</div>`;
     }
-    if (item.kind !== "image") {
+    if (this.broken) {
+      const what = item.kind === "video" ? "play" : "show";
+      return html`<div class="message">Couldn't ${what} ${item.name}.</div>`;
+    }
+    const url = this.#url;
+    if (item.kind === "video") return url ? this.#player(url, item.name) : nothing;
+    if (item.kind === "audio") {
       return html`<div class="message">Bloom can't play ${item.name} yet.</div>`;
     }
     return nothing;
+  }
+
+  #imageTools() {
+    return html`<button @click=${() => {
+      this.view = undefined;
+    }}>Fit</button>
+      <button @click=${() => this.#zoomTo(1)}>100%</button>`;
+  }
+
+  #videoTools() {
+    return html`<label>
+        <input
+          type="checkbox"
+          .checked=${this.loop}
+          @change=${(event: Event) => {
+            this.loop = (event.target as HTMLInputElement).checked;
+          }}
+        />
+        Loop
+      </label>
+      <label>
+        Speed
+        <select
+          @change=${(event: Event) => {
+            this.speed = Number((event.target as HTMLSelectElement).value);
+          }}
+        >
+          ${speeds(this.speed).map(
+            (speed) =>
+              html`<option value=${speed} .selected=${speed === this.speed}>${speed}×</option>`,
+          )}
+        </select>
+      </label>`;
   }
 
   override render() {
@@ -361,10 +474,7 @@ export class BloomViewer extends LitElement {
         <span>${place}</span>
         <span class="name">${name}</span>
         <span role="status">${this.notice}</span>
-        <button @click=${() => {
-          this.view = undefined;
-        }}>Fit</button>
-        <button @click=${() => this.#zoomTo(1)}>100%</button>
+        ${this.item?.kind === "video" ? this.#videoTools() : this.#imageTools()}
         <button @click=${() => this.#fullScreen()}>Full screen</button>
       </header>
       <div

@@ -25,6 +25,7 @@ export {
   sectionOf,
   TILE_SIZES,
 } from "./layout.js";
+export { cannotShow, keptByControl, SPEEDS, speeds, togglePlay } from "./playback.js";
 export { commandSidecar, fakeSidecar, type Host, type Sidecar } from "./sidecar.js";
 export { around, KEEP_URLS, type Media, MediaUrls } from "./slides.js";
 export {
