@@ -325,7 +325,10 @@ export class BloomGallery extends LitElement {
     // Keys on a section header belong to its button.
     if (event.composedPath()[0] instanceof HTMLButtonElement) return;
     const direction = ARROWS[event.key];
-    if (event.key === "Escape") this.selected = undefined;
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "i") {
+      if (this.selected === undefined) return;
+      this.dispatchEvent(new CustomEvent("bloom-open-info", { detail: this.selected }));
+    } else if (event.key === "Escape") this.selected = undefined;
     else if ((event.key === "Enter" || event.key === " ") && this.selected !== undefined) {
       this.#show(this.selected);
     } else if (direction) {

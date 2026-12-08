@@ -9,8 +9,11 @@
 import {
   cannotShow,
   fitted,
+  type Info,
+  infoRows,
   keptByControl,
   type Media,
+  type Played,
   panned,
   type StripEntry,
   speeds,
@@ -51,6 +54,9 @@ export class BloomViewer extends LitElement {
     notice: { state: true },
     loop: { state: true },
     speed: { state: true },
+    info: { attribute: false },
+    showInfo: { state: true },
+    played: { state: true },
   };
 
   static override styles = css`
@@ -80,6 +86,30 @@ export class BloomViewer extends LitElement {
       overflow: hidden;
       white-space: nowrap;
       text-overflow: ellipsis;
+    }
+    .body {
+      display: flex;
+      flex: 1;
+      min-height: 0;
+    }
+    aside {
+      width: 260px;
+      max-width: 40%;
+      overflow: auto;
+      padding: 8px 12px;
+      border-left: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+    }
+    aside h2 {
+      margin: 0 0 8px;
+      font-size: 13px;
+    }
+    aside dt {
+      color: GrayText;
+    }
+    aside dd {
+      margin: 0 0 8px;
+      overflow-wrap: anywhere;
+      user-select: text;
     }
     .stage {
       position: relative;
@@ -185,6 +215,10 @@ export class BloomViewer extends LitElement {
   /** Loop and speed stay as chosen from one video to the next. */
   declare private loop: boolean;
   declare private speed: number;
+  declare info: Info | undefined;
+  declare private showInfo: boolean;
+  /** The video on screen, once the player knows its size and length. */
+  declare private played: (Played & { url: string }) | undefined;
 
   #wanted: string | undefined;
   #timer: ReturnType<typeof setTimeout> | undefined;
@@ -210,6 +244,9 @@ export class BloomViewer extends LitElement {
     this.notice = "";
     this.loop = false;
     this.speed = 1;
+    this.info = undefined;
+    this.showInfo = false;
+    this.played = undefined;
     this.addEventListener("keydown", (event) => this.#keydown(event));
   }
 
@@ -301,6 +338,16 @@ export class BloomViewer extends LitElement {
     this.dispatchEvent(new CustomEvent(name, { detail }));
   }
 
+  /** Whether the info panel is open: only then is there anything to read about the file. */
+  get infoOpen(): boolean {
+    return this.showInfo;
+  }
+
+  toggleInfo(open = !this.showInfo) {
+    this.showInfo = open;
+    this.#emit("bloom-info");
+  }
+
   get #zoom(): Zoom | undefined {
     return this.picture && (this.view ?? fitted(this.picture, this.#box));
   }
@@ -332,10 +379,11 @@ export class BloomViewer extends LitElement {
 
   #keydown(event: KeyboardEvent) {
     const target = event.composedPath()[0] as Element;
-    if (keptByControl(event.key, target.tagName)) return;
-    const video = this.#video;
     const command = event.metaKey || event.ctrlKey;
-    if (command && (event.key === "+" || event.key === "=")) this.#zoomBy(STEP);
+    if (!command && keptByControl(event.key, target.tagName)) return;
+    const video = this.#video;
+    if (command && event.key.toLowerCase() === "i") this.toggleInfo();
+    else if (command && (event.key === "+" || event.key === "=")) this.#zoomBy(STEP);
     else if (command && event.key === "-") this.#zoomBy(1 / STEP);
     else if (command || event.altKey) return;
     else if (video && (event.key === " " || event.key === "Enter")) togglePlay(video);
@@ -392,7 +440,13 @@ export class BloomViewer extends LitElement {
         .defaultPlaybackRate=${this.speed}
         .playbackRate=${this.speed}
         @loadedmetadata=${(event: Event) => {
-          if (cannotShow(event.target as HTMLVideoElement)) this.#failed();
+          const video = event.target as HTMLVideoElement;
+          if (cannotShow(video)) {
+            this.#failed();
+            return;
+          }
+          const { videoWidth: width, videoHeight: height, duration } = video;
+          this.played = { url, width, height, durationMs: duration * 1000 };
         }}
         @loadeddata=${this.#arrived}
         @canplay=${this.#arrived}
@@ -466,6 +520,19 @@ export class BloomViewer extends LitElement {
       </label>`;
   }
 
+  #panel() {
+    const { info } = this;
+    const played = this.played && this.played.url === this.#url ? this.played : undefined;
+    let content = html`<p>Reading…</p>`;
+    if (info && "error" in info) content = html`<p>Couldn't read this file's information.</p>`;
+    else if (info) {
+      content = html`<dl>
+        ${infoRows(info, played).map(([label, value]) => html`<dt>${label}</dt><dd>${value}</dd>`)}
+      </dl>`;
+    }
+    return html`<aside aria-label="Info"><h2>Info</h2>${content}</aside>`;
+  }
+
   override render() {
     const name = this.item?.name ?? "";
     const place = `${this.position + 1} of ${this.total}`;
@@ -475,8 +542,10 @@ export class BloomViewer extends LitElement {
         <span class="name">${name}</span>
         <span role="status">${this.notice}</span>
         ${this.item?.kind === "video" ? this.#videoTools() : this.#imageTools()}
+        <button aria-pressed=${this.showInfo} @click=${() => this.toggleInfo()}>Info</button>
         <button @click=${() => this.#fullScreen()}>Full screen</button>
       </header>
+      <div class="body">
       <div
         class="stage"
         @wheel=${this.#wheel}
@@ -503,6 +572,8 @@ export class BloomViewer extends LitElement {
           ?disabled=${this.position >= this.total - 1}
           @click=${() => this.#emit("bloom-step", 1)}
         >›</button>
+      </div>
+      ${this.showInfo ? this.#panel() : nothing}
       </div>
       <div class="strip">
         ${this.strip.map(

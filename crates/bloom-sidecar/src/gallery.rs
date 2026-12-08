@@ -87,13 +87,15 @@ impl From<&Item> for WireItem {
                 MediaKind::Audio => "audio",
             },
             size: item.size,
-            mtime: item
-                .modified
-                .and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok())
-                .and_then(|since| u64::try_from(since.as_millis()).ok())
-                .unwrap_or(0),
+            mtime: item.modified.and_then(millis).unwrap_or(0),
         }
     }
+}
+
+/// A time as the protocol writes it: milliseconds since 1970.
+pub(crate) fn millis(time: SystemTime) -> Option<u64> {
+    let since = time.duration_since(SystemTime::UNIX_EPOCH).ok()?;
+    u64::try_from(since.as_millis()).ok()
 }
 
 #[derive(Deserialize)]
@@ -320,11 +322,7 @@ impl Gallery {
     /// addresses are made of.
     pub fn in_project(&self, id: &ItemId) -> Result<String, RpcError> {
         let unknown = || error(ErrorCode::NotFound, "That item isn't in the index.");
-        let open = lock(&self.state).current.clone().ok_or_else(unknown)?;
-        let path = lock(&open.index)
-            .get(id)
-            .map(|item| item.path.clone())
-            .ok_or_else(unknown)?;
+        let path = self.item(id)?.path;
         let project = self.config.project.as_deref().ok_or_else(unknown)?;
         let parts: Option<Vec<&str>> = path
             .strip_prefix(project)
@@ -338,6 +336,13 @@ impl Gallery {
                 "The file's name can't be written as an address.",
             )
         })
+    }
+
+    /// What the index holds about `id`, whatever filter it was seen through.
+    pub fn item(&self, id: &ItemId) -> Result<Item, RpcError> {
+        let unknown = || error(ErrorCode::NotFound, "That item isn't in the index.");
+        let open = lock(&self.state).current.clone().ok_or_else(unknown)?;
+        lock(&open.index).get(id).cloned().ok_or_else(unknown)
     }
 
     /// The open folder and the filter that `index_id` names.

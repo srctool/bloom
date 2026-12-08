@@ -94,6 +94,20 @@ export interface MediaParams {
 export interface MediaResult {
   url: string;
 }
+export interface InfoParams {
+  id: string;
+}
+export interface InfoResult {
+  name: string;
+  folder: string;
+  size: number;
+  width?: number;
+  height?: number;
+  durationMs?: number;
+  codec?: string;
+  created?: number;
+  modified?: number;
+}
 export interface ThumbsParams {
   indexId: string;
   ids: string[];

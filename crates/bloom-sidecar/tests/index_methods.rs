@@ -307,3 +307,47 @@ async fn fr8_media_is_the_hosts_streaming_url_for_the_file() {
     let unknown = host.execute("bloom.media", json!({ "id": "nope" })).await;
     assert_eq!(code(unknown), -32002);
 }
+
+#[tokio::test]
+async fn fr10_info_says_what_is_known_about_a_file() {
+    let dir = project();
+    write(dir.path(), "clips/film.mp4");
+    let png = dir.path().join("clips/small.png");
+    image::RgbImage::new(3, 2).save(&png).unwrap();
+    let mut host = ready(config(&dir)).await;
+    let id = open(&mut host, "clips").await;
+    let params = json!({ "indexId": id, "from": 0, "count": 10 });
+    let page = result("ItemsResult", host.execute("bloom.items", params).await);
+    let item = |name: &str| {
+        page["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["name"] == json!(name))
+            .unwrap()["id"]
+            .clone()
+    };
+
+    let params = json!({ "id": item("small.png") });
+    assert_matches("InfoParams", &params);
+    let image = result("InfoResult", host.execute("bloom.info", params).await);
+    assert_eq!(image["name"], json!("small.png"));
+    assert_eq!(image["folder"], json!(""));
+    assert_eq!(image["width"], json!(3));
+    assert_eq!(image["height"], json!(2));
+    assert_eq!(image["codec"], json!("PNG"));
+    assert_eq!(image["size"], json!(std::fs::metadata(&png).unwrap().len()));
+    assert!(image["modified"].as_u64().unwrap() > 0);
+
+    let params = json!({ "id": item("film.mp4") });
+    let video = result("InfoResult", host.execute("bloom.info", params).await);
+    for unknown in ["width", "height", "durationMs", "codec"] {
+        assert!(video.get(unknown).is_none(), "{unknown}: {video}");
+    }
+
+    std::fs::remove_file(&png).unwrap();
+    let params = json!({ "id": item("small.png") });
+    assert_eq!(code(host.execute("bloom.info", params).await), -32002);
+    let unknown = host.execute("bloom.info", json!({ "id": "nope" })).await;
+    assert_eq!(code(unknown), -32002);
+}
