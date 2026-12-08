@@ -56,7 +56,12 @@ croft.ready.then(async () => {
     const open = carousel.position !== undefined;
     viewer.hidden = !open;
     gallery.inert = open;
-    if (carousel.position === undefined) return;
+    if (carousel.position === undefined) {
+      // A video must not keep playing behind the grid.
+      viewer.item = undefined;
+      viewer.media = undefined;
+      return;
+    }
     viewer.position = carousel.position;
     viewer.total = carousel.total;
     viewer.item = carousel.item;
