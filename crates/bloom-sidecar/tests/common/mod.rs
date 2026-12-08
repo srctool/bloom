@@ -124,6 +124,14 @@ impl Host {
         .await
     }
 
+    /// Reads until the sidecar's calls so far satisfy `done`; some are sent whenever it gets
+    /// to them.
+    pub async fn wait_until(&mut self, done: impl Fn(&Self) -> bool) {
+        while !done(self) {
+            self.next().await;
+        }
+    }
+
     /// Reads until an event satisfies `done`, and returns its payload.
     pub async fn wait_for(&mut self, done: impl Fn(&Value) -> bool) -> Value {
         loop {

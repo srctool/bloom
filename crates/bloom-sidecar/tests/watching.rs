@@ -160,9 +160,10 @@ async fn fr11_a_rescan_finds_what_no_notice_named() {
 #[tokio::test]
 async fn fr11_the_open_folder_is_watched_and_the_old_one_is_let_go() {
     let (_dir, mut host) = opened().await;
+    host.wait_until(|h| !h.watched.is_empty()).await;
     assert_eq!(host.watched, ["croft://local/p1/"]);
     host.execute("bloom.open", json!({ "root": "in" })).await;
-    host.wait_for(|p| p["indexId"] == json!("2") && p["done"] == json!(true))
+    host.wait_until(|h| h.watched.len() == 2 && !h.unwatched.is_empty())
         .await;
     assert_eq!(host.watched[1], "croft://local/p1/in");
     assert_eq!(host.unwatched, ["w1"]);
