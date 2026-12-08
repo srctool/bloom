@@ -9,6 +9,7 @@
 //! command declared in `sprout.toml`, which the host passes on as `commands.execute`.
 
 mod gallery;
+mod info;
 mod media;
 mod thumbs;
 
@@ -24,6 +25,7 @@ use srctool_sprout::{Context, Sprout};
 
 use bloom_core::index::ItemId;
 use gallery::Gallery;
+use info::InfoParams;
 use media::MediaParams;
 use thumbs::{CancelParams, Thumbs, ThumbsParams};
 
@@ -35,6 +37,7 @@ pub const COMMANDS: &[&str] = &[
     "bloom.thumbs",
     "bloom.thumbs.cancel",
     "bloom.media",
+    "bloom.info",
 ];
 
 /// What the sidecar is started with.
@@ -90,6 +93,11 @@ async fn execute(
             let params: MediaParams = read(args)?;
             let path = state.gallery.in_project(&ItemId::from(params.id))?;
             reply(media::url(&ctx, &path).await?)
+        }
+        "bloom.info" => {
+            let params: InfoParams = read(args)?;
+            let item = state.gallery.item(&ItemId::from(params.id))?;
+            reply(info::read(item).await?)
         }
         other => Err(RpcError::with_message(
             ErrorCode::MethodNotFound,

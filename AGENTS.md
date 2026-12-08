@@ -86,5 +86,5 @@ Before reporting a task done, all checks pass; report real output, failures incl
 | | |
 |---|---|
 | Milestone | **M1 Gallery** — plan in `plans/M1.md` (approved 2026-12-07); M0 done 2026-12-07 |
-| Next | info panel (M1-9); video tiles have no first frame or length yet; #9 and #10 still need measurements on an idle machine with a visible window |
+| Next | watching (M1-10); video tiles have no first frame or length yet; #9 and #10 still need measurements on an idle machine with a visible window |
 | Croft | plugin API v0 is out (tag `v0.1.1`): the sidecar is on `srctool-sprout`; the views get `@srctool/sprout` and the fake host when M1 needs them |

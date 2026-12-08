@@ -135,3 +135,10 @@ One line per state change; `Ruling:` lines record decisions taken while building
 - Ruling: a video the webview loads without a picture size counts as unplayable — otherwise it plays sound over a black box — cost if wrong: sound-only video files show the message.
 - Ruling: what can't play says "Couldn't play <name>." with no first frame and no Open in default app — no frame can be drawn without decoding and there is no host method — cost if wrong: FR-9 and AC-4's second half are incomplete until Croft has one.
 - Ruling: video tiles still have no first frame or length (FR-4) — not in #14's scope; it needs the file's address for every visible tile — cost if wrong: video tiles stay plain in 1.0 until a task takes it.
+- 2026-12-08 — M1-8 merged: #56 squash-merged; #14 stays open for AC-4 (MP4 on three OSes, Open in default app).
+- 2026-12-08 — M1-9 started (#15 In Progress): the info panel and `bloom.info`. In the fake host (`?sandbox=off`): ⌘I from the grid and in the carousel, stepping, closing; a JPEG's size, dimensions, dates and format read by the sidecar; a video's dimensions and length from the player (a clip recorded from a canvas). Not checked: the sandbox, a screen reader, audio.
+- Ruling: `bloom.info` leaves out what isn't known and the panel shows a dash; the view fills a video's dimensions and length from the player — approved Q6, and the sidecar can't read them without FFmpeg — cost if wrong: the Protocol note wants explicit nulls.
+- Ruling: an image's `codec` is its format's name (PNG, JPEG, …) — M1 knows it and a dash would hide it — cost if wrong: show a dash for images too.
+- Ruling: ⌘I in the grid opens the selected item in the carousel with the panel — B5 is only drawn beside the carousel — cost if wrong: a panel for the grid.
+- Ruling: the panel stays open from item to item but not after a reload; it isn't refreshed when the file changes until watching (M1-10) — cost if wrong: one field in the view state.
+- Ruling: sizes are in units of 1024 (KB, MB, GB) — the design gives none — cost if wrong: change one function.

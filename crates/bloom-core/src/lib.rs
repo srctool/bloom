@@ -9,6 +9,7 @@ pub mod cache;
 pub mod decode;
 pub mod ffmpeg;
 pub mod index;
+pub mod info;
 pub mod play;
 pub mod sort;
 pub mod thumbs;

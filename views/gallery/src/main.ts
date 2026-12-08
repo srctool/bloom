@@ -10,6 +10,7 @@ import {
   EVERYTHING,
   followFolder,
   GridWindow,
+  ItemInfo,
   onJump,
   sendFilter,
   thumbLoader,
@@ -52,6 +53,13 @@ croft.ready.then(async () => {
   const preload = (url: string) => {
     new Image().src = url;
   };
+  const info = new ItemInfo(sidecar, () => {
+    viewer.info = info.value;
+  });
+  const tell = () => {
+    const id = viewer.infoOpen ? carousel.item?.id : undefined;
+    info.show(id).catch(report);
+  };
   const carousel: Carousel = new Carousel(sidecar, thumbs, preload, () => {
     const open = carousel.position !== undefined;
     viewer.hidden = !open;
@@ -60,6 +68,7 @@ croft.ready.then(async () => {
       // A video must not keep playing behind the grid.
       viewer.item = undefined;
       viewer.media = undefined;
+      tell();
       return;
     }
     viewer.position = carousel.position;
@@ -67,11 +76,19 @@ croft.ready.then(async () => {
     viewer.item = carousel.item;
     viewer.media = carousel.media;
     viewer.strip = carousel.strip();
+    tell();
   });
+  viewer.addEventListener("bloom-info", tell);
   const leave = () => {
     const position = carousel.close();
     if (position !== undefined) gallery.reveal(position).catch(report);
   };
+  // ⌘I in the grid: the panel is beside the carousel (B5), so open the item there with it.
+  gallery.addEventListener("bloom-open-info", (event) => {
+    viewer.toggleInfo(true);
+    carousel.open((event as CustomEvent<number>).detail).catch(report);
+    viewer.updateComplete.then(() => viewer.focus());
+  });
   gallery.addEventListener("bloom-open", (event) => {
     carousel.open((event as CustomEvent<number>).detail).catch(report);
     viewer.updateComplete.then(() => viewer.focus());

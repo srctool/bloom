@@ -82,6 +82,11 @@ id = "bloom.media"
 part = "viewer"
 title = "Bloom: File Address"
 
+[[contributes.commands]]
+id = "bloom.info"
+part = "viewer"
+title = "Bloom: File Information"
+
 [[contributes.openers]]
 part = "gallery"
 files = ["image/*", "video/*", "audio/*", "*.heic", "*.cr2", "*.cr3", "*.nef", "*.arw", "*.dng", "*.psd", "*.jxl", "*.exr", "*.mkv", "*.avi", "*.flac", "*.opus"]

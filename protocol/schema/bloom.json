@@ -221,6 +221,61 @@
         }
       }
     },
+    "InfoParams": {
+      "type": "object",
+      "required": ["id"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "InfoResult": {
+      "description": "A field that isn't known is left out.",
+      "type": "object",
+      "required": ["name", "folder", "size"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "folder": {
+          "description": "Below the root, with `/`; empty for the root itself.",
+          "type": "string"
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "durationMs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "codec": {
+          "type": "string"
+        },
+        "created": {
+          "description": "Milliseconds since 1970.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "modified": {
+          "description": "Milliseconds since 1970.",
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
     "ThumbsParams": {
       "type": "object",
       "required": ["indexId", "ids", "size"],
