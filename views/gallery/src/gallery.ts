@@ -290,6 +290,11 @@ export class BloomGallery extends LitElement {
     this.dispatchEvent(new CustomEvent("bloom-open", { detail: at }));
   }
 
+  #menu(position: number, x: number, y: number) {
+    const detail = { position, x, y };
+    this.dispatchEvent(new CustomEvent("bloom-menu", { detail }));
+  }
+
   /** Scrolls a section to the top, expanding it first if needed (FR-6). */
   async jump(section: string) {
     const folder = this.folder;
@@ -339,6 +344,14 @@ export class BloomGallery extends LitElement {
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "i") {
       if (this.selected === undefined) return;
       this.dispatchEvent(new CustomEvent("bloom-open-info", { detail: this.selected }));
+    } else if ((event.metaKey || event.ctrlKey) && event.key === "Backspace") {
+      if (this.selected === undefined) return;
+      this.dispatchEvent(new CustomEvent("bloom-trash", { detail: this.selected }));
+    } else if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+      if (this.selected === undefined) return;
+      const tile = this.renderRoot.querySelector(`#tile-${this.selected}`);
+      const box = (tile ?? this).getBoundingClientRect();
+      this.#menu(this.selected, box.left + box.width / 2, box.top + box.height / 2);
     } else if (event.key === "Escape") this.selected = undefined;
     else if ((event.key === "Enter" || event.key === " ") && this.selected !== undefined) {
       this.#show(this.selected);
@@ -374,6 +387,12 @@ export class BloomGallery extends LitElement {
         this.refresh();
       }}
       @dblclick=${() => this.#show(position)}
+      @contextmenu=${(event: MouseEvent) => {
+        event.preventDefault();
+        this.selected = position;
+        this.refresh();
+        this.#menu(position, event.clientX, event.clientY);
+      }}
     >
       ${url ? html`<img src=${url} alt="" />` : html`<span class="name">${item?.name}</span>`}
       ${item?.kind === "video" ? html`<span class="badge">▶</span>` : nothing}

@@ -5,6 +5,7 @@ export { connectView, type ViewClient } from "@srctool/sprout";
 /** What Bloom's views share: the connection to Croft and the way to the sidecar. */
 export { Carousel, type StripEntry } from "./carousel.js";
 export { type EventHost, subscribe } from "./events.js";
+export { type FileRef, fileUri, nameProblem, rename, trash } from "./files.js";
 export {
   EVERYTHING,
   emptyMessage,

@@ -383,7 +383,11 @@ export class BloomViewer extends LitElement {
     if (!command && keptByControl(event.key, target.tagName)) return;
     const video = this.#video;
     if (command && event.key.toLowerCase() === "i") this.toggleInfo();
-    else if (command && (event.key === "+" || event.key === "=")) this.#zoomBy(STEP);
+    else if (command && event.key === "Backspace") this.#emit("bloom-trash");
+    else if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+      const box = this.getBoundingClientRect();
+      this.#emit("bloom-menu", { x: box.left + box.width / 2, y: box.top + box.height / 2 });
+    } else if (command && (event.key === "+" || event.key === "=")) this.#zoomBy(STEP);
     else if (command && event.key === "-") this.#zoomBy(1 / STEP);
     else if (command || event.altKey) return;
     else if (video && (event.key === " " || event.key === "Enter")) togglePlay(video);
@@ -548,6 +552,10 @@ export class BloomViewer extends LitElement {
       <div class="body">
       <div
         class="stage"
+        @contextmenu=${(event: MouseEvent) => {
+          event.preventDefault();
+          this.#emit("bloom-menu", { x: event.clientX, y: event.clientY });
+        }}
         @wheel=${this.#wheel}
         @pointerdown=${this.#down}
         @pointermove=${this.#move}
