@@ -7,6 +7,7 @@ import {
   Carousel,
   commandSidecar,
   connectView,
+  copyPath,
   EVERYTHING,
   followFolder,
   GridWindow,
@@ -18,6 +19,7 @@ import {
   trash,
 } from "@srctool/bloom-shared";
 
+import { writeClipboard } from "./clipboard.js";
 import type { GridState, ShownDetail } from "./gallery.js";
 import "./gallery.js";
 import "./menu.js";
@@ -122,6 +124,7 @@ croft.ready.then(async () => {
     if (!item) return;
     target = item;
     const entries = [
+      { id: "copy", label: "Copy Path" },
       { id: "rename", label: "Rename…" },
       { id: "trash", label: "Move to Trash…" },
     ];
@@ -144,9 +147,10 @@ croft.ready.then(async () => {
   viewer.addEventListener("bloom-trash", () => toTrash(carousel.item));
   menu.addEventListener("bloom-choose", (event) => {
     if (!target) return;
-    if ((event as CustomEvent<string>).detail === "rename") {
-      rename(croft, target).catch(report);
-    } else toTrash(target);
+    const chosen = (event as CustomEvent<string>).detail;
+    if (chosen === "copy") copyPath(croft, target, writeClipboard).catch(report);
+    else if (chosen === "rename") rename(croft, target).catch(report);
+    else if (chosen === "trash") toTrash(target);
   });
 
   await onJump(croft, (section) => {

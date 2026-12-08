@@ -86,5 +86,5 @@ Before reporting a task done, all checks pass; report real output, failures incl
 | | |
 |---|---|
 | Milestone | **M1 Gallery** — plan in `plans/M1.md` (approved 2026-12-07); M0 done 2026-12-07 |
-| Next | M1-11 rest: opener (needs Croft) and Copy Path (needs a decision); #13 and #14 need a real host; video tiles have no first frame or length yet; #9 and #10 still need measurements on an idle machine with a visible window |
+| Next | M1-11 rest: the opener (needs Croft); #13 and #14 need a real host; video tiles have no first frame or length yet; #9 and #10 still need measurements on an idle machine with a visible window |
 | Croft | plugin API v0 is out (tag `v0.1.1`): the sidecar is on `srctool-sprout`; the views get `@srctool/sprout` and the fake host when M1 needs them |

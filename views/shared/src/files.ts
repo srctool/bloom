@@ -2,9 +2,9 @@
 // Copyright (C) 2026 Bloom contributors
 
 /**
- * Rename and Move to Trash (FR-12): the only things Bloom changes in the user's folders, both
- * done by the host after the user agrees in its own dialogs (NFR-6). The grid follows through
- * watching (FR-11).
+ * What the context menu does with a file (FR-12). Rename and Move to Trash are the only things
+ * Bloom changes in the user's folders, both done by the host after the user agrees in its own
+ * dialogs (NFR-6); the grid follows through watching (FR-11). Copy Path only reads.
  */
 import type { Host } from "./sidecar.js";
 
@@ -12,6 +12,23 @@ export interface FileRef {
   /** The folder below the project; empty for the project's own. */
   section: string;
   name: string;
+}
+
+/** Below the project, with `/` on every OS: a view isn't told where the project is on disk. */
+export function relativePath({ section, name }: FileRef): string {
+  return section ? `${section}/${name}` : name;
+}
+
+export async function copyPath(
+  host: Host,
+  file: FileRef,
+  write: (text: string) => Promise<void>,
+): Promise<void> {
+  try {
+    await write(relativePath(file));
+  } catch (error) {
+    await tell(host, `Couldn't copy the path of “${file.name}”: ${reason(error)}`);
+  }
 }
 
 export function fileUri(project: string, section: string, name: string): string {

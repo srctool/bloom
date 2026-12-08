@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { fileUri, nameProblem, rename, trash } from "./files.js";
+import { copyPath, fileUri, nameProblem, rename, trash } from "./files.js";
 
 /** A host that records the calls and answers the dialogs as told. */
 function fakeHost(answers: Record<string, unknown> = {}) {
@@ -90,5 +90,28 @@ test("FR-12 what the host refuses is told to the user", async () => {
   assert.deepEqual(host.calls.at(-1), [
     "ui.notify",
     { level: "error", message: "Couldn't move “a b#1.png” to the Trash: Permission denied" },
+  ]);
+});
+
+test("FR-12 Copy Path copies the path below the project and asks the host nothing", async () => {
+  const written: string[] = [];
+  const host = fakeHost();
+  const write = async (text: string) => {
+    written.push(text);
+  };
+  await copyPath(host, file, write);
+  await copyPath(host, { section: "", name: "a.png" }, write);
+  assert.deepEqual(written, ["trips/rome/a b#1.png", "a.png"]);
+  assert.deepEqual(host.calls, []);
+});
+
+test("FR-12 a clipboard that refuses is told to the user", async () => {
+  const host = fakeHost();
+  await copyPath(host, file, () => Promise.reject(new Error("Not allowed")));
+  assert.deepEqual(host.calls, [
+    [
+      "ui.notify",
+      { level: "error", message: "Couldn't copy the path of “a b#1.png”: Not allowed" },
+    ],
   ]);
 });

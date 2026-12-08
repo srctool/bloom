@@ -156,3 +156,7 @@ One line per state change; `Ruling:` lines record decisions taken while building
 - Ruling: the context menu is Bloom's own, since the API offers none — cost if wrong: replace one component.
 - Ruling: no opener yet — the manifest declares it, but plugin API v0 doesn't say how a sprout is told which file to open (`openers.open` is sprout to host) — cost if wrong: FR-13 is missing from 1.0 until Croft defines it.
 - Ruling: Copy Path waits for the user — it needs the manifest's `clipboard` permission, and a full path needs a protocol field — cost if wrong: FR-12 is missing an entry.
+- 2026-12-08 — M1-11: Copy Path added (approved by the user: project-relative path and `clipboard = ["write"]`). Tried in the fake host with the clipboard calls replaced; a real write, and whether Croft's sandbox allows it, are not verified. This replaces the "Copy Path waits" ruling above.
+- Ruling: Copy Path copies the path below the project with `/` on every OS (approved 2026-12-08) — a full path needs a protocol field — cost if wrong: users who need the disk path must add the project's folder.
+- Ruling: if `navigator.clipboard` is refused, the older copy command is tried, then the user is told — sandboxed frames differ — cost if wrong: remove the fallback.
+- 2026-12-08 — Fixed a timing race in M1-10's `fr11_the_open_folder_is_watched_and_the_old_one_is_let_go` (failed once locally): it checked for the second watch before the sidecar had sent it. 60 runs pass.
