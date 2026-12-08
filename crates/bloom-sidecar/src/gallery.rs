@@ -316,6 +316,30 @@ impl Gallery {
             .collect())
     }
 
+    /// The file of `id` as its path below the project, with `/` on every OS: what the host's
+    /// addresses are made of.
+    pub fn in_project(&self, id: &ItemId) -> Result<String, RpcError> {
+        let unknown = || error(ErrorCode::NotFound, "That item isn't in the index.");
+        let open = lock(&self.state).current.clone().ok_or_else(unknown)?;
+        let path = lock(&open.index)
+            .get(id)
+            .map(|item| item.path.clone())
+            .ok_or_else(unknown)?;
+        let project = self.config.project.as_deref().ok_or_else(unknown)?;
+        let parts: Option<Vec<&str>> = path
+            .strip_prefix(project)
+            .map_err(|_| unknown())?
+            .components()
+            .map(|part| part.as_os_str().to_str())
+            .collect();
+        parts.map(|parts| parts.join("/")).ok_or_else(|| {
+            error(
+                ErrorCode::NotAvailable,
+                "The file's name can't be written as an address.",
+            )
+        })
+    }
+
     /// The open folder and the filter that `index_id` names.
     fn current(&self, index_id: &str) -> Result<(Arc<Open>, Query), RpcError> {
         lock(&self.state)

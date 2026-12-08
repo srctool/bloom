@@ -38,6 +38,19 @@ export function layout(
   return rows;
 }
 
+/** The folder holding the item at `position`. */
+export function sectionOf(
+  sections: readonly { path: string; count: number }[],
+  position: number,
+): string | undefined {
+  let end = 0;
+  for (const { path, count } of sections) {
+    end += count;
+    if (position < end) return path;
+  }
+  return undefined;
+}
+
 /** The item positions shown by rows `first` to `last`. */
 export function positionsIn(rows: readonly Row[], first: number, last: number): number[] {
   const positions: number[] = [];

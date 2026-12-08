@@ -9,6 +9,7 @@
 //! command declared in `sprout.toml`, which the host passes on as `commands.execute`.
 
 mod gallery;
+mod media;
 mod thumbs;
 
 use std::path::PathBuf;
@@ -21,7 +22,9 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 use srctool_sprout::{Context, Sprout};
 
+use bloom_core::index::ItemId;
 use gallery::Gallery;
+use media::MediaParams;
 use thumbs::{CancelParams, Thumbs, ThumbsParams};
 
 /// The methods the sidecar serves, each declared under `[[contributes.commands]]`.
@@ -31,6 +34,7 @@ pub const COMMANDS: &[&str] = &[
     "bloom.position",
     "bloom.thumbs",
     "bloom.thumbs.cancel",
+    "bloom.media",
 ];
 
 /// What the sidecar is started with.
@@ -81,6 +85,11 @@ async fn execute(
             let params: CancelParams = read(args)?;
             state.thumbs.cancel(&params);
             reply(serde_json::Map::new())
+        }
+        "bloom.media" => {
+            let params: MediaParams = read(args)?;
+            let path = state.gallery.in_project(&ItemId::from(params.id))?;
+            reply(media::url(&ctx, &path).await?)
         }
         other => Err(RpcError::with_message(
             ErrorCode::MethodNotFound,

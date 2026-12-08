@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (C) 2026 Bloom contributors
 
-/** What Bloom's views share: the connection to Croft and the way to the sidecar. */
 export { connectView, type ViewClient } from "@srctool/sprout";
+/** What Bloom's views share: the connection to Croft and the way to the sidecar. */
+export { Carousel, type StripEntry } from "./carousel.js";
 export { type EventHost, subscribe } from "./events.js";
 export {
   EVERYTHING,
@@ -21,9 +22,11 @@ export {
   positionsIn,
   type Row,
   rowOf,
+  sectionOf,
   TILE_SIZES,
 } from "./layout.js";
 export { commandSidecar, fakeSidecar, type Host, type Sidecar } from "./sidecar.js";
+export { around, KEEP_URLS, type Media, MediaUrls } from "./slides.js";
 export {
   type Show,
   THUMBS_TOPIC,
@@ -32,3 +35,4 @@ export {
   thumbLoader,
 } from "./thumbs.js";
 export { GridWindow, KEEP_THUMBS } from "./window.js";
+export { fitted, MAX_SCALE, panned, type Size, type Zoom, zoomed } from "./zoom.js";

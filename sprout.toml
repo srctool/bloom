@@ -77,6 +77,11 @@ id = "bloom.thumbs.cancel"
 part = "gallery"
 title = "Bloom: Cancel Thumbnails"
 
+[[contributes.commands]]
+id = "bloom.media"
+part = "viewer"
+title = "Bloom: File Address"
+
 [[contributes.openers]]
 part = "gallery"
 files = ["image/*", "video/*", "audio/*", "*.heic", "*.cr2", "*.cr3", "*.nef", "*.arw", "*.dng", "*.psd", "*.jxl", "*.exr", "*.mkv", "*.avi", "*.flac", "*.opus"]
