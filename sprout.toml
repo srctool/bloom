@@ -17,8 +17,9 @@ keepAlive = false
 id = "gallery"
 required = true
 memory = { views = "100MB", sidecar = "60MB" }
-# Reading the project only. Rename and Move to Trash get write access in M1-11.
-permissions = { fs = { read = ["project"] } }
+# Writing the project is for Rename and Move to Trash only, both through the host (NFR-6); the
+# clipboard is written by Copy Path.
+permissions = { fs = { read = ["project"], write = ["project"] }, clipboard = ["write"] }
 
 [[parts]]
 id = "viewer"

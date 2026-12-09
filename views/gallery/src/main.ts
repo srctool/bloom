@@ -1,24 +1,36 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (C) 2026 Bloom contributors
 
-import type { FilterEvent, PositionResult } from "@srctool/bloom-protocol";
+import type { FilterEvent, Item, PositionResult } from "@srctool/bloom-protocol";
 /** The gallery view: connects the grid to Croft and the sidecar. */
 import {
   Carousel,
   commandSidecar,
   connectView,
+  copyPath,
   EVERYTHING,
   followFolder,
   GridWindow,
   ItemInfo,
   onJump,
+  rename,
   sendFilter,
   thumbLoader,
+  trash,
 } from "@srctool/bloom-shared";
 
+import { writeClipboard } from "./clipboard.js";
 import type { GridState, ShownDetail } from "./gallery.js";
 import "./gallery.js";
+import "./menu.js";
 import "@srctool/bloom-viewer";
+
+/** Where a context menu was asked for; the grid also says on which tile. */
+interface MenuDetail {
+  position: number;
+  x: number;
+  y: number;
+}
 
 document.body.style.margin = "0";
 const gallery = document.createElement("bloom-gallery");
@@ -27,6 +39,9 @@ document.body.append(gallery);
 const viewer = document.createElement("bloom-viewer");
 viewer.hidden = true;
 document.body.append(viewer);
+const menu = document.createElement("bloom-menu");
+menu.hidden = true;
+document.body.append(menu);
 
 const croft = connectView();
 
@@ -101,6 +116,41 @@ croft.ready.then(async () => {
     carousel.open((event as CustomEvent<number>).detail).catch(report);
     // The button just used may leave the filmstrip; keep the keys working.
     viewer.focus();
+  });
+
+  // The context menu and ⌘⌫ (FR-12). Reveal and Open With wait for host methods.
+  let target: Item | undefined;
+  const offer = (item: Item | undefined, x: number, y: number) => {
+    if (!item) return;
+    target = item;
+    const entries = [
+      { id: "copy", label: "Copy Path" },
+      { id: "rename", label: "Rename…" },
+      { id: "trash", label: "Move to Trash…" },
+    ];
+    menu.open(x, y, entries).catch(report);
+  };
+  const toTrash = (item: Item | undefined) => {
+    if (item) trash(croft, item).catch(report);
+  };
+  gallery.addEventListener("bloom-menu", (event) => {
+    const { position, x, y } = (event as CustomEvent<MenuDetail>).detail;
+    offer(grid.item(position), x, y);
+  });
+  viewer.addEventListener("bloom-menu", (event) => {
+    const { x, y } = (event as CustomEvent<MenuDetail>).detail;
+    offer(carousel.item, x, y);
+  });
+  gallery.addEventListener("bloom-trash", (event) => {
+    toTrash(grid.item((event as CustomEvent<number>).detail));
+  });
+  viewer.addEventListener("bloom-trash", () => toTrash(carousel.item));
+  menu.addEventListener("bloom-choose", (event) => {
+    if (!target) return;
+    const chosen = (event as CustomEvent<string>).detail;
+    if (chosen === "copy") copyPath(croft, target, writeClipboard).catch(report);
+    else if (chosen === "rename") rename(croft, target).catch(report);
+    else if (chosen === "trash") toTrash(target);
   });
 
   await onJump(croft, (section) => {

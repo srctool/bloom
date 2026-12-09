@@ -149,3 +149,14 @@ One line per state change; `Ruling:` lines record decisions taken while building
 - Ruling: a file written again is reported in `added` under its old id — the event has no field for "modified" — cost if wrong: the Protocol note needs one.
 - Ruling: notices within 100 ms are read together; hidden files and folders are ignored, so editing `.gitignore` takes effect only at the next re-check — cost if wrong: ignored files linger until then.
 - Ruling: if the host refuses `fs.watch`, Bloom works without live updates and only logs it — nothing the user can do from the view — cost if wrong: a notice in the toolbar.
+- 2026-12-08 — M1-10 done: #58 squash-merged; #16 closed, card Done, ticked in #18.
+- 2026-12-08 — M1-11 started (#17 In Progress): context menu with Rename and Move to Trash (also ⌘⌫), both through the host; `project:write` added to the gallery part (approved with the M1 plan, Q5). In the fake host (`?sandbox=off`): menu by mouse and keys, in the grid and carousel, confirm then `fs.delete`, the host's refusal shown (its files are in memory, so nothing real was renamed or trashed). Not done: the opener (FR-13) and Copy Path. #17 stays open.
+- Ruling: the views call `fs.rename` and `fs.delete` themselves with the host's `ui.input` and `ui.confirm` — no protocol change, and NFR-6 asks for the host — cost if wrong: move the calls to the sidecar behind new methods.
+- Ruling: a new name can't be empty, `.`, `..` or contain `/` or `\`; an existing file is never overwritten — cost if wrong: none.
+- Ruling: the context menu is Bloom's own, since the API offers none — cost if wrong: replace one component.
+- Ruling: no opener yet — the manifest declares it, but plugin API v0 doesn't say how a sprout is told which file to open (`openers.open` is sprout to host) — cost if wrong: FR-13 is missing from 1.0 until Croft defines it.
+- Ruling: Copy Path waits for the user — it needs the manifest's `clipboard` permission, and a full path needs a protocol field — cost if wrong: FR-12 is missing an entry.
+- 2026-12-08 — M1-11: Copy Path added (approved by the user: project-relative path and `clipboard = ["write"]`). Tried in the fake host with the clipboard calls replaced; a real write, and whether Croft's sandbox allows it, are not verified. This replaces the "Copy Path waits" ruling above.
+- Ruling: Copy Path copies the path below the project with `/` on every OS (approved 2026-12-08) — a full path needs a protocol field — cost if wrong: users who need the disk path must add the project's folder.
+- Ruling: if `navigator.clipboard` is refused, the older copy command is tried, then the user is told — sandboxed frames differ — cost if wrong: remove the fallback.
+- 2026-12-08 — Fixed a timing race in M1-10's `fr11_the_open_folder_is_watched_and_the_old_one_is_let_go` (failed once locally): it checked for the second watch before the sidecar had sent it. 60 runs pass.
