@@ -160,3 +160,4 @@ One line per state change; `Ruling:` lines record decisions taken while building
 - Ruling: Copy Path copies the path below the project with `/` on every OS (approved 2026-12-08) — a full path needs a protocol field — cost if wrong: users who need the disk path must add the project's folder.
 - Ruling: if `navigator.clipboard` is refused, the older copy command is tried, then the user is told — sandboxed frames differ — cost if wrong: remove the fallback.
 - 2026-12-08 — Fixed a timing race in M1-10's `fr11_the_open_folder_is_watched_and_the_old_one_is_let_go` (failed once locally): it checked for the second watch before the sidecar had sent it. 60 runs pass.
+- 2026-12-09 — PR #59 (M1-11, part of #17) squash-merged into `milestone/m1` as 3dbe2a2: context menu with Copy Path, Rename and Move to Trash. The opener (FR-13) is not done, so #17 stays open.
