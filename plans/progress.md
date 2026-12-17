@@ -160,6 +160,7 @@ One line per state change; `Ruling:` lines record decisions taken while building
 - Ruling: Copy Path copies the path below the project with `/` on every OS (approved 2026-12-08) — a full path needs a protocol field — cost if wrong: users who need the disk path must add the project's folder.
 - Ruling: if `navigator.clipboard` is refused, the older copy command is tried, then the user is told — sandboxed frames differ — cost if wrong: remove the fallback.
 - 2026-12-08 — Fixed a timing race in M1-10's `fr11_the_open_folder_is_watched_and_the_old_one_is_let_go` (failed once locally): it checked for the second watch before the sidecar had sent it. 60 runs pass.
+- 2026-12-09 — PR #59 (M1-11, part of #17) squash-merged into `milestone/m1` as 3dbe2a2: context menu with Copy Path, Rename and Move to Trash. The opener (FR-13) is not done, so #17 stays open.
 - 2026-12-16 — Croft API 0.2 migration, task 1 of 10 (branch `chore/m1-api-0.2-manifest`): `api = "^0.2"`, Croft pins at `v0.2.0`, `fs.direct` on the gallery part. The order: pins and manifest, `sidecar.call`, `fs.localPath`, streaming media, full screen, clipboard, file actions, openers, then thumbnails as streams and two workbench layouts.
 - Ruling: `api = "^0.2"` (approved 2026-12-11) — under 1.0, `^0.1` doesn't match a 0.2 host — cost if wrong: Bloom doesn't install on a 0.1 host.
 - Ruling: `fs.direct = ["project"]` on the gallery part (approved 2026-12-11) — the sidecar walks and decodes files where they are (ADR-64) — cost if wrong: an install-time permission Bloom doesn't need.
