@@ -2,7 +2,7 @@
 id = "srctool.bloom"
 name = "Bloom"
 version = "0.1.0"
-api = "^0.1"
+api = "^0.2"
 license = "MPL-2.0"
 icon = "icon.svg"
 
@@ -18,8 +18,9 @@ id = "gallery"
 required = true
 memory = { views = "100MB", sidecar = "60MB" }
 # Writing the project is for Rename and Move to Trash only, both through the host (NFR-6); the
-# clipboard is written by Copy Path.
-permissions = { fs = { read = ["project"], write = ["project"] }, clipboard = ["write"] }
+# clipboard is written by Copy Path. `direct` lets the sidecar walk and decode the files where
+# they are (ADR-64).
+permissions = { fs = { read = ["project"], write = ["project"], direct = ["project"] }, clipboard = ["write"] }
 
 [[parts]]
 id = "viewer"
