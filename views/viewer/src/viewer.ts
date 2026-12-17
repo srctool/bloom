@@ -72,9 +72,6 @@ export class BloomViewer extends LitElement {
       font-size: 13px;
       outline: none;
     }
-    :host([hidden]) {
-      display: none;
-    }
     header {
       display: flex;
       align-items: center;
@@ -539,7 +536,7 @@ export class BloomViewer extends LitElement {
 
   override render() {
     const name = this.item?.name ?? "";
-    const place = `${this.position + 1} of ${this.total}`;
+    const place = this.total ? `${this.position + 1} of ${this.total}` : "";
     return html`<header>
         <button @click=${() => this.#emit("bloom-close")}>Grid</button>
         <span>${place}</span>

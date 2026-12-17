@@ -1,29 +1,27 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (C) 2026 Bloom contributors
 
-import type { FilterEvent, Item, PositionResult } from "@srctool/bloom-protocol";
+import type { FilterEvent, PositionResult } from "@srctool/bloom-protocol";
 /** The gallery view: connects the grid to Croft and the sidecar. */
 import {
-  Carousel,
+  CAROUSEL_LAYOUT,
   commandSidecar,
   connectView,
-  copyPath,
   EVERYTHING,
   followFolder,
+  GRID_LAYOUT,
   GridWindow,
-  ItemInfo,
   onJump,
-  rename,
+  onLayout,
+  type Place,
   sendFilter,
+  showLayout,
   thumbLoader,
-  trash,
 } from "@srctool/bloom-shared";
+import { itemMenu } from "@srctool/bloom-shared/menu";
 
-import { writeClipboard } from "./clipboard.js";
 import type { GridState, ShownDetail } from "./gallery.js";
 import "./gallery.js";
-import "./menu.js";
-import "@srctool/bloom-viewer";
 
 /** Where a context menu was asked for; the grid also says on which tile. */
 interface MenuDetail {
@@ -35,10 +33,6 @@ interface MenuDetail {
 document.body.style.margin = "0";
 const gallery = document.createElement("bloom-gallery");
 document.body.append(gallery);
-// The carousel lies over the grid, which keeps its place underneath (AC-3).
-const viewer = document.createElement("bloom-viewer");
-viewer.hidden = true;
-document.body.append(viewer);
 const menu = document.createElement("bloom-menu");
 menu.hidden = true;
 document.body.append(menu);
@@ -56,6 +50,26 @@ croft.handle("lifecycle.restoreState", (params) => {
 
 croft.ready.then(async () => {
   const sidecar = commandSidecar(croft);
+  const report = (error: unknown) => console.error(error);
+  const reveal = async ({ id, position }: Place) => {
+    const folder = gallery.folder;
+    if (!folder || folder.kind === "failed") return;
+    let at = position;
+    if (id !== undefined) {
+      try {
+        const params = { indexId: folder.indexId, id };
+        at = ((await sidecar.call("bloom.position", params)) as PositionResult).index;
+      } catch {
+        // The file is gone: stay near where it was.
+      }
+    }
+    if (folder.total > 0) await gallery.reveal(Math.min(at, folder.total - 1));
+  };
+  // Back from the carousel, on the file it was showing (AC-3). Registered before anything is
+  // awaited, so no switch is missed.
+  onLayout(croft, (layoutId, place) => {
+    if (layoutId === GRID_LAYOUT && place) reveal(place).catch(report);
+  });
   const thumbs = await thumbLoader(croft, sidecar);
   const grid = new GridWindow(sidecar, thumbs, () => gallery.refresh());
   gallery.tiles = grid;
@@ -64,97 +78,32 @@ croft.ready.then(async () => {
     grid.show(visible, margin, size).catch((error: unknown) => console.error(error));
   });
 
-  const report = (error: unknown) => console.error(error);
-  const preload = (url: string) => {
-    new Image().src = url;
-  };
-  const info = new ItemInfo(sidecar, () => {
-    viewer.info = info.value;
-  });
-  const tell = () => {
-    const id = viewer.infoOpen ? carousel.item?.id : undefined;
-    info.show(id).catch(report);
-  };
-  const carousel: Carousel = new Carousel(sidecar, thumbs, preload, () => {
-    const open = carousel.position !== undefined;
-    viewer.hidden = !open;
-    gallery.inert = open;
-    if (carousel.position === undefined) {
-      // A video must not keep playing behind the grid.
-      viewer.item = undefined;
-      viewer.media = undefined;
-      tell();
-      return;
-    }
-    viewer.position = carousel.position;
-    viewer.total = carousel.total;
-    viewer.item = carousel.item;
-    viewer.media = carousel.media;
-    viewer.strip = carousel.strip();
-    tell();
-  });
-  viewer.addEventListener("bloom-info", tell);
-  const leave = () => {
-    const position = carousel.close();
-    if (position !== undefined) gallery.reveal(position).catch(report);
+  const toCarousel = (position: number, info = false) => {
+    const folder = gallery.folder;
+    if (!folder || folder.kind === "failed" || folder.total === 0) return;
+    const id = grid.item(position)?.id;
+    const place: Place = { position, query: gallery.filter, info, ...(id ? { id } : {}) };
+    showLayout(croft, CAROUSEL_LAYOUT, place).catch(report);
   };
   // ⌘I in the grid: the panel is beside the carousel (B5), so open the item there with it.
   gallery.addEventListener("bloom-open-info", (event) => {
-    viewer.toggleInfo(true);
-    carousel.open((event as CustomEvent<number>).detail).catch(report);
-    viewer.updateComplete.then(() => viewer.focus());
+    toCarousel((event as CustomEvent<number>).detail, true);
   });
   gallery.addEventListener("bloom-open", (event) => {
-    carousel.open((event as CustomEvent<number>).detail).catch(report);
-    viewer.updateComplete.then(() => viewer.focus());
-  });
-  viewer.addEventListener("bloom-close", leave);
-  viewer.addEventListener("bloom-step", (event) => {
-    carousel.step((event as CustomEvent<number>).detail).catch(report);
-  });
-  viewer.addEventListener("bloom-goto", (event) => {
-    carousel.open((event as CustomEvent<number>).detail).catch(report);
-    // The button just used may leave the filmstrip; keep the keys working.
-    viewer.focus();
+    toCarousel((event as CustomEvent<number>).detail);
   });
 
-  // The context menu and ⌘⌫ (FR-12). Reveal and Open With wait for host methods.
-  let target: Item | undefined;
-  const offer = (item: Item | undefined, x: number, y: number) => {
-    if (!item) return;
-    target = item;
-    const entries = [
-      { id: "copy", label: "Copy Path" },
-      { id: "rename", label: "Rename…" },
-      { id: "trash", label: "Move to Trash…" },
-    ];
-    menu.open(x, y, entries).catch(report);
-  };
-  const toTrash = (item: Item | undefined) => {
-    if (item) trash(croft, item).catch(report);
-  };
+  // The context menu and ⌘⌫ (FR-12).
+  const actions = itemMenu(croft, menu);
   gallery.addEventListener("bloom-menu", (event) => {
     const { position, x, y } = (event as CustomEvent<MenuDetail>).detail;
-    offer(grid.item(position), x, y);
-  });
-  viewer.addEventListener("bloom-menu", (event) => {
-    const { x, y } = (event as CustomEvent<MenuDetail>).detail;
-    offer(carousel.item, x, y);
+    actions.offer(grid.item(position), x, y);
   });
   gallery.addEventListener("bloom-trash", (event) => {
-    toTrash(grid.item((event as CustomEvent<number>).detail));
-  });
-  viewer.addEventListener("bloom-trash", () => toTrash(carousel.item));
-  menu.addEventListener("bloom-choose", (event) => {
-    if (!target) return;
-    const chosen = (event as CustomEvent<string>).detail;
-    if (chosen === "copy") copyPath(croft, target, writeClipboard).catch(report);
-    else if (chosen === "rename") rename(croft, target).catch(report);
-    else if (chosen === "trash") toTrash(target);
+    actions.trash(grid.item((event as CustomEvent<number>).detail));
   });
 
   await onJump(croft, (section) => {
-    carousel.close();
     gallery.jump(section).catch(report);
   });
 
@@ -174,8 +123,6 @@ croft.ready.then(async () => {
     if (stale) grid.stale(stale);
     grid.moved();
     gallery.invalidate();
-    carousel.folder(folder.indexId, folder.total, stale).catch(report);
-    if (stale && carousel.item && stale.includes(carousel.item.id)) info.refresh().catch(report);
     if (selected !== undefined) {
       const params = { indexId: folder.indexId, id: kept ?? "" };
       sidecar.call("bloom.position", params).then(
