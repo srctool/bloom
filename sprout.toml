@@ -25,6 +25,9 @@ permissions = { fs = { read = ["project"], write = ["project"], direct = ["proje
 [[parts]]
 id = "viewer"
 required = true
+# The carousel is a view of its own, and a view gets only its part's permissions: these are for
+# its Rename, Move to Trash and Copy Path.
+permissions = { fs = { write = ["project"] }, clipboard = ["write"] }
 
 [[parts]]
 id = "video"
