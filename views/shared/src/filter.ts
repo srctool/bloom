@@ -17,6 +17,11 @@ export const EVERYTHING: FilterEvent = { filter: "all", nameFilter: "" };
 
 const FILTERS: readonly string[] = ["all", "images", "videos", "audio"];
 
+export function isFilter(value: unknown): value is FilterEvent {
+  const { filter, nameFilter } = (value ?? {}) as Partial<FilterEvent>;
+  return filter !== undefined && FILTERS.includes(filter) && typeof nameFilter === "string";
+}
+
 export function emptyMessage({ filter, nameFilter }: FilterEvent): string {
   return filter === "all" && nameFilter === ""
     ? "No images or videos in this folder."
@@ -29,8 +34,6 @@ export async function sendFilter(host: Host, query: FilterEvent): Promise<void> 
 
 export function onFilter(host: EventHost, handler: (query: FilterEvent) => void): Promise<void> {
   return subscribe(host, FILTER_TOPIC, (payload) => {
-    const { filter, nameFilter } = (payload ?? {}) as Partial<FilterEvent>;
-    if (filter === undefined || !FILTERS.includes(filter)) return;
-    if (typeof nameFilter === "string") handler({ filter, nameFilter });
+    if (isFilter(payload)) handler({ filter: payload.filter, nameFilter: payload.nameFilter });
   });
 }
