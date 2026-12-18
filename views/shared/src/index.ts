@@ -63,6 +63,7 @@ export {
   tileEdge,
 } from "./layout.js";
 export { cannotShow, keptByControl, SPEEDS, speeds, togglePlay } from "./playback.js";
+export { scanMessage } from "./scan.js";
 export { type Scoped, type ScopedSidecar, scoped, scopedSidecar } from "./scope.js";
 export { fakeSidecar, type Host, hostSidecar, type Sidecar } from "./sidecar.js";
 export { around, KEEP_URLS, type Media, MediaUrls } from "./slides.js";

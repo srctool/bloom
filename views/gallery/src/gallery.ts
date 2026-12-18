@@ -22,6 +22,7 @@ import {
   positionsIn,
   type Row,
   rowOf,
+  scanMessage,
   stepSize,
   TILE_SIZES,
   tileEdge,
@@ -120,6 +121,53 @@ export class BloomGallery extends LitElement {
       width: 90px;
       accent-color: var(--camo-color-primary, AccentColor);
     }
+    lit-virtualizer[hidden] {
+      display: none;
+    }
+    .scan {
+      flex: 1;
+      display: grid;
+      place-content: center;
+      justify-items: center;
+      gap: 12px;
+      color: var(--camo-color-on-surface-variant, GrayText);
+    }
+    .scan p {
+      margin: 0;
+    }
+    /* No total to fill it to, so it only shows that the scan is moving. */
+    .meter {
+      position: relative;
+      width: 220px;
+      height: 4px;
+      overflow: hidden;
+      border-radius: 2px;
+      background: var(--camo-color-surface-container-high, ButtonFace);
+    }
+    .meter::after {
+      content: "";
+      position: absolute;
+      inset: 0 auto 0 0;
+      width: 40%;
+      border-radius: 2px;
+      background: var(--camo-color-primary, Highlight);
+      animation: scan 1.2s ease-in-out infinite;
+    }
+    @keyframes scan {
+      from {
+        transform: translateX(-100%);
+      }
+      to {
+        transform: translateX(250%);
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .meter::after {
+        animation: none;
+        width: 100%;
+        opacity: 0.4;
+      }
+    }
     lit-virtualizer {
       flex: 1;
       min-height: 0;
@@ -194,6 +242,8 @@ export class BloomGallery extends LitElement {
   /** Typed but not yet applied. */
   #name: string | undefined;
   #pinch = 0;
+  /** A scan has ended once: later walks show the media straight away (#69 B). */
+  #loaded = false;
   #resize = new ResizeObserver(() => this.#measure());
 
   constructor() {
@@ -313,6 +363,7 @@ export class BloomGallery extends LitElement {
       }
       this.#indexId = indexId;
     }
+    if (folder?.kind === "ready") this.#loaded = true;
     this.#rows = flatLayout(total, this.columns);
   }
 
@@ -462,13 +513,13 @@ export class BloomGallery extends LitElement {
   #status(): string {
     switch (this.folder?.kind) {
       case "walking":
-        return "Looking for images and videos…";
+        return scanMessage(this.folder, this.#loaded) ? "" : "Looking for images and videos…";
       case "ready":
         return this.folder.total === 0 ? emptyMessage(this.query) : "";
       case "failed":
         return `Bloom couldn't open this folder. ${this.folder.message}`;
       default:
-        return "Connecting to Croft…";
+        return scanMessage(this.folder, this.#loaded) ? "" : "Connecting to Croft…";
     }
   }
 
@@ -479,6 +530,16 @@ export class BloomGallery extends LitElement {
       .section=${item?.section ?? this.scope ?? ""}
       .file=${item?.name}
     ></bloom-pathbar>`;
+  }
+
+  /** The loading screen, in place of the grid until the first scan ends (#69 B). */
+  #scanning() {
+    const message = scanMessage(this.folder, this.#loaded);
+    if (message === undefined) return nothing;
+    return html`<div class="scan" role="status">
+      <div class="meter" aria-hidden="true"></div>
+      <p>${message}</p>
+    </div>`;
   }
 
   /** One icon that opens into the name filter and goes back when it's empty (#69 A3). */
@@ -584,7 +645,9 @@ export class BloomGallery extends LitElement {
           }}
         />
       </header>
+      ${this.#scanning()}
       <lit-virtualizer
+        ?hidden=${scanMessage(this.folder, this.#loaded) !== undefined}
         scroller
         role="grid"
         aria-label="Images and videos"
