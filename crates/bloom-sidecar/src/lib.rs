@@ -5,12 +5,14 @@
 //! calls `bloom-core`. Methods: `docs/design/03 - Protocol.md`; payloads:
 //! `protocol/schema/bloom.json`.
 //!
-//! Plugin API v0 doesn't define how a view calls its own sidecar. Until it does, each method is a
-//! command declared in `sprout.toml`, which the host passes on as `commands.execute`.
+//! Views call each method by name, which the host passes on from `sidecar.call`. The methods are
+//! also commands declared in `sprout.toml` (the system action runs `bloom.open`), which arrive as
+//! `commands.execute`.
 
 mod gallery;
 mod info;
 mod media;
+mod project;
 mod thumbs;
 mod watch;
 
@@ -30,7 +32,7 @@ use info::InfoParams;
 use media::MediaParams;
 use thumbs::{CancelParams, Thumbs, ThumbsParams};
 
-/// The methods the sidecar serves, each declared under `[[contributes.commands]]`.
+/// The methods the sidecar serves, each also declared under `[[contributes.commands]]`.
 pub const COMMANDS: &[&str] = &[
     "bloom.open",
     "bloom.items",
@@ -44,20 +46,29 @@ pub const COMMANDS: &[&str] = &[
 /// What the sidecar is started with.
 #[derive(Debug, Default, Clone)]
 pub struct Config {
-    /// The project's folder on disk. Plugin API v0 can't tell a sidecar this, so in development
-    /// it comes from `BLOOM_DEV_PROJECT`.
+    /// Fixes the project's folder instead of asking the host: for development, from
+    /// `BLOOM_DEV_PROJECT`, and for tests.
     pub project: Option<PathBuf>,
 }
 
 /// The sidecar with every method Bloom serves. A function, not `main`, so tests can serve it
 /// over an in-memory pipe.
 pub fn sprout(config: Config) -> Sprout {
+    let fixed = config.project.is_some();
     let state = Arc::new(State {
+        fixed,
         gallery: Gallery::new(config),
         thumbs: Thumbs::default(),
     });
     let (changed, rescan) = (state.clone(), state.clone());
-    Sprout::new()
+    let mut sprout = Sprout::new();
+    for &method in COMMANDS {
+        let state = state.clone();
+        sprout = sprout.method(method, move |ctx, args: Value| {
+            call(state.clone(), ctx, method, args)
+        });
+    }
+    sprout
         .method("commands.execute", move |ctx, params| {
             execute(state.clone(), ctx, params)
         })
@@ -73,6 +84,7 @@ pub fn sprout(config: Config) -> Sprout {
 }
 
 struct State {
+    fixed: bool,
     gallery: Gallery,
     thumbs: Thumbs,
 }
@@ -83,12 +95,28 @@ async fn execute(
     params: CommandsExecuteParams,
 ) -> Result<Value, RpcError> {
     let args = params.args.map_or(Value::Null, |args| args.0);
-    match params.id.as_str() {
-        "bloom.open" => reply(
-            state
-                .gallery
-                .open(ctx, read(args)?, || state.thumbs.cancel_all())?,
-        ),
+    call(state, ctx, &params.id, args).await
+}
+
+async fn call(
+    state: Arc<State>,
+    ctx: Context,
+    method: &str,
+    args: Value,
+) -> Result<Value, RpcError> {
+    match method {
+        "bloom.open" => {
+            let params = read(args)?;
+            // Asked on every open: the window may show another project by now.
+            if !state.fixed {
+                state.gallery.set_project(project::folder(&ctx).await?);
+            }
+            reply(
+                state
+                    .gallery
+                    .open(ctx, params, || state.thumbs.cancel_all())?,
+            )
+        }
         "bloom.items" => reply(state.gallery.items(read(args)?)?),
         "bloom.position" => reply(state.gallery.position(read(args)?)?),
         "bloom.thumbs" => {
@@ -103,8 +131,12 @@ async fn execute(
         }
         "bloom.media" => {
             let params: MediaParams = read(args)?;
-            let path = state.gallery.in_project(&ItemId::from(params.id))?;
-            reply(media::url(&ctx, &path).await?)
+            let id = ItemId::from(params.id);
+            let path = state.gallery.in_project(&id)?;
+            match media::url(&ctx, &path).await? {
+                Some(streamed) => reply(streamed),
+                None => reply(media::inline(state.gallery.item(&id)?).await?),
+            }
         }
         "bloom.info" => {
             let params: InfoParams = read(args)?;

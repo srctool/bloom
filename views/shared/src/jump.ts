@@ -19,15 +19,20 @@ export function folderName(path: string): string {
   return path || "Top folder";
 }
 
-export async function sendJump(host: Host, section: string): Promise<void> {
-  const payload: JumpEvent = { section };
+/** `undefined` chooses everything. */
+export async function sendJump(host: Host, section: string | undefined): Promise<void> {
+  const payload: JumpEvent | { section: null } = { section: section ?? null } as JumpEvent;
   await host.request("events.publish", { topic: JUMP_TOPIC, payload });
 }
 
-export function onJump(host: EventHost, handler: (section: string) => void): Promise<void> {
+export function onJump(
+  host: EventHost,
+  handler: (section: string | undefined) => void,
+): Promise<void> {
   return subscribe(host, JUMP_TOPIC, (payload) => {
-    const section = (payload as Partial<JumpEvent> | null)?.section;
+    const section = (payload as { section?: unknown } | null)?.section;
     if (typeof section === "string") handler(section);
+    else if (section === null) handler(undefined);
   });
 }
 

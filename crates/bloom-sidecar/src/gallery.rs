@@ -265,7 +265,8 @@ struct State {
 }
 
 pub struct Gallery {
-    config: Config,
+    /// The project's folder; the host is asked for it unless the config fixes it.
+    project: Mutex<Option<PathBuf>>,
     state: Mutex<State>,
 }
 
@@ -281,15 +282,23 @@ pub(crate) fn error(code: ErrorCode, message: impl Into<String>) -> RpcError {
 impl Gallery {
     pub fn new(config: Config) -> Self {
         Self {
-            config,
+            project: Mutex::new(config.project),
             state: Mutex::default(),
         }
+    }
+
+    pub fn set_project(&self, folder: PathBuf) {
+        *lock(&self.project) = Some(folder);
+    }
+
+    fn project(&self) -> Option<PathBuf> {
+        lock(&self.project).clone()
     }
 
     /// The folder `root` names, which must stay inside the project: a view mustn't make the
     /// sidecar read elsewhere.
     fn folder(&self, root: &str) -> Result<PathBuf, RpcError> {
-        let project = self.config.project.as_deref().ok_or_else(|| {
+        let project = self.project().ok_or_else(|| {
             error(
                 ErrorCode::NotAvailable,
                 "Bloom doesn't know the project's folder.",
@@ -387,8 +396,7 @@ impl Gallery {
     }
 
     fn start_watch(&self, ctx: Context, open: Arc<Open>) {
-        let project = self.config.project.as_deref();
-        let Some(folder) = project.and_then(|p| below(p, &open.root)) else {
+        let Some(folder) = self.project().and_then(|p| below(&p, &open.root)) else {
             return;
         };
         tokio::spawn(async move {
@@ -407,14 +415,14 @@ impl Gallery {
 
     /// `fs.changed`: reads the named paths again, if they are in the open folder.
     pub fn changed(&self, params: &Value) {
-        let (Some(project), Some(open)) = (self.config.project.as_deref(), self.opened()) else {
+        let (Some(project), Some(open)) = (self.project(), self.opened()) else {
             return;
         };
         let named: Vec<PathBuf> = params["paths"]
             .as_array()
             .into_iter()
             .flatten()
-            .filter_map(|uri| watch::path(project, uri.as_str()?))
+            .filter_map(|uri| watch::path(&project, uri.as_str()?))
             .collect();
         // A host may name only where a renamed file went, not where it was.
         if params["kind"] == json!("renamed") && named.len() < 2 {
@@ -466,9 +474,9 @@ impl Gallery {
     pub fn in_project(&self, id: &ItemId) -> Result<String, RpcError> {
         let unknown = || error(ErrorCode::NotFound, "That item isn't in the index.");
         let path = self.item(id)?.path;
-        let project = self.config.project.as_deref().ok_or_else(unknown)?;
-        path.strip_prefix(project).map_err(|_| unknown())?;
-        below(project, &path).ok_or_else(|| {
+        let project = self.project().ok_or_else(unknown)?;
+        path.strip_prefix(&project).map_err(|_| unknown())?;
+        below(&project, &path).ok_or_else(|| {
             error(
                 ErrorCode::NotAvailable,
                 "The file's name can't be written as an address.",

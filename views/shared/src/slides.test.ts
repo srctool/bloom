@@ -80,3 +80,22 @@ test("NFR-5 only the latest addresses are kept", async () => {
   assert.equal(urls.get("0"), undefined);
   assert.deepEqual(urls.get("1"), { url: "u" });
 });
+
+test("NFR-4 stepping on leaves the files no longer wanted unfetched", async () => {
+  const asked: string[] = [];
+  const sidecar = fakeSidecar({
+    "bloom.media": (params) => {
+      asked.push((params as { id: string }).id);
+      return { url: "u" };
+    },
+  });
+  const urls = new MediaUrls(
+    sidecar,
+    () => {},
+    () => {},
+  );
+  const first = urls.want([item("a"), item("b"), item("c")]);
+  const second = urls.want([item("x")]);
+  await Promise.all([first, second]);
+  assert.deepEqual(asked, ["a", "x"]);
+});

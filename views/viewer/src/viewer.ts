@@ -11,11 +11,14 @@ import {
   fitted,
   type Info,
   infoRows,
+  inView,
   keptByControl,
   type Media,
   type Played,
   panned,
+  type Range,
   type StripEntry,
+  scrollFor,
   speeds,
   togglePlay,
   type Zoom,
@@ -23,14 +26,21 @@ import {
 } from "@srctool/bloom-shared";
 import { css, html, LitElement, nothing, type PropertyValues } from "lit";
 import { keyed } from "lit/directives/keyed.js";
+import { repeat } from "lit/directives/repeat.js";
+import "./pathbar.js";
 
 /** Loading longer than this shows a spinner over the last image. */
 const SLOW_MS = 300;
 const STEP = 1.25;
+/** A filmstrip cell with its gap, and how many are drawn beyond each edge. */
+const CELL = 60;
+const BESIDE = 4;
 
 export interface ViewerItem {
   name: string;
   kind: "image" | "video" | "audio";
+  /** The folder below the project. */
+  section?: string;
 }
 
 interface Picture {
@@ -43,7 +53,9 @@ interface Picture {
 export class BloomViewer extends LitElement {
   static override properties = {
     item: { attribute: false },
+    root: { attribute: false },
     media: { attribute: false },
+    thumb: { attribute: false },
     position: { type: Number },
     total: { type: Number },
     strip: { attribute: false },
@@ -66,14 +78,55 @@ export class BloomViewer extends LitElement {
       z-index: 1;
       display: flex;
       flex-direction: column;
-      background: Canvas;
-      color: CanvasText;
-      font-family: system-ui, sans-serif;
-      font-size: 13px;
+      background: var(--camo-color-surface, Canvas);
+      color: var(--camo-color-on-surface, CanvasText);
+      font-family: var(--camo-type-body-medium-family, system-ui, sans-serif);
+      font-size: var(--camo-type-body-medium-size, 13px);
       outline: none;
     }
     :host([hidden]) {
       display: none;
+    }
+    button,
+    select,
+    input[type="search"] {
+      border: 1px solid var(--camo-color-outline-variant, ButtonBorder);
+      border-radius: var(--camo-shape-small, 6px);
+      background: var(--camo-color-surface-container, ButtonFace);
+      color: var(--camo-color-on-surface, ButtonText);
+      font: inherit;
+    }
+    button,
+    select {
+      cursor: pointer;
+    }
+    button:disabled {
+      opacity: 0.4;
+      cursor: default;
+    }
+    input {
+      accent-color: var(--camo-color-primary, AccentColor);
+    }
+    :focus-visible {
+      outline: 2px solid var(--camo-color-primary, Highlight);
+    }
+    .views {
+      display: flex;
+    }
+    .views button {
+      padding: 2px 12px;
+    }
+    .views button:first-child {
+      border-radius: 6px 0 0 6px;
+    }
+    .views button:last-child {
+      margin-left: -1px;
+      border-radius: 0 6px 6px 0;
+    }
+    .views button[aria-pressed="true"] {
+      background: var(--camo-color-primary, Highlight);
+      border-color: var(--camo-color-primary, Highlight);
+      color: var(--camo-color-on-primary, HighlightText);
     }
     header {
       display: flex;
@@ -81,11 +134,8 @@ export class BloomViewer extends LitElement {
       gap: 8px;
       padding: 8px 12px;
     }
-    .name {
+    .notice {
       flex: 1;
-      overflow: hidden;
-      white-space: nowrap;
-      text-overflow: ellipsis;
     }
     .body {
       display: flex;
@@ -97,14 +147,14 @@ export class BloomViewer extends LitElement {
       max-width: 40%;
       overflow: auto;
       padding: 8px 12px;
-      border-left: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+      border-left: 1px solid var(--camo-color-outline-variant, ButtonBorder);
     }
     aside h2 {
       margin: 0 0 8px;
       font-size: 13px;
     }
     aside dt {
-      color: GrayText;
+      color: var(--camo-color-on-surface-variant, GrayText);
     }
     aside dd {
       margin: 0 0 8px;
@@ -116,6 +166,13 @@ export class BloomViewer extends LitElement {
       flex: 1;
       overflow: hidden;
       touch-action: none;
+    }
+    .stage img.soon {
+      position: static;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      transform: none;
     }
     .stage img {
       position: absolute;
@@ -143,7 +200,7 @@ export class BloomViewer extends LitElement {
       right: 12px;
       width: 20px;
       height: 20px;
-      border: 2px solid color-mix(in srgb, currentColor 25%, transparent);
+      border: 2px solid var(--camo-color-outline-variant, ButtonBorder);
       border-top-color: currentColor;
       border-radius: 50%;
       animation: turn 0.8s linear infinite;
@@ -153,44 +210,67 @@ export class BloomViewer extends LitElement {
         rotate: 1turn;
       }
     }
-    .step {
+    /* An arrow shows only while the pointer is on its own side, or the keys are on it. */
+    .side {
       position: absolute;
-      top: 50%;
-      translate: 0 -50%;
-      padding: 12px 8px;
+      top: 0;
+      bottom: 0;
+      display: flex;
+      align-items: center;
+      width: 88px;
+      padding: 0 8px;
+      box-sizing: border-box;
     }
     .previous {
-      left: 8px;
+      left: 0;
     }
     .next {
-      right: 8px;
+      right: 0;
+      justify-content: flex-end;
+    }
+    .step {
+      padding: 12px 8px;
+    }
+    .step,
+    .step:disabled {
+      opacity: 0;
+    }
+    .side:hover .step:enabled,
+    .step:focus-visible {
+      opacity: 1;
     }
     .strip {
-      display: flex;
-      justify-content: center;
-      gap: 4px;
-      padding: 8px;
-      overflow: hidden;
+      flex: none;
+      width: 100%;
+      padding: 8px 0;
+      overflow-x: auto;
+      overflow-y: hidden;
+      border-top: 1px solid var(--camo-color-outline-variant, ButtonBorder);
+      background: var(--camo-color-surface-container-low, Canvas);
+    }
+    /* As long as all the items, centred when they don't fill the strip. */
+    .track {
+      position: relative;
+      height: 56px;
+      margin: 0 auto;
     }
     .strip button {
-      flex: none;
+      position: absolute;
+      top: 0;
       width: 56px;
       height: 56px;
       padding: 0;
       border: 2px solid transparent;
-      border-radius: 6px;
-      background: color-mix(in srgb, currentColor 8%, transparent);
-      color: inherit;
+      background: var(--camo-color-surface-container, ButtonFace);
       overflow: hidden;
-      cursor: pointer;
     }
     .strip button[aria-current="true"] {
-      border-color: Highlight;
+      border-color: var(--camo-color-primary, Highlight);
     }
     .strip img {
       width: 100%;
       height: 100%;
-      object-fit: contain;
+      object-fit: cover;
     }
     .announce {
       position: absolute;
@@ -202,7 +282,11 @@ export class BloomViewer extends LitElement {
   `;
 
   declare item: ViewerItem | undefined;
+  /** The project's name, where the path bar starts. */
+  declare root: string;
   declare media: Media | undefined;
+  /** A small copy of the item, shown until the file itself has arrived. */
+  declare thumb: string | undefined;
   declare position: number;
   declare total: number;
   declare strip: StripEntry[];
@@ -224,16 +308,24 @@ export class BloomViewer extends LitElement {
   #timer: ReturnType<typeof setTimeout> | undefined;
   #box = { width: 0, height: 0 };
   #drag: { x: number; y: number } | undefined;
-  #resize = new ResizeObserver(([entry]) => {
-    if (!entry) return;
-    this.#box = entry.contentRect;
-    this.requestUpdate();
+  #resize = new ResizeObserver((entries) => {
+    for (const entry of entries) {
+      if (entry.target.classList.contains("strip")) this.#follow();
+      else {
+        this.#box = entry.contentRect;
+        this.requestUpdate();
+      }
+    }
   });
+  /** What the strip last asked for. */
+  #range: Range = { from: 0, to: 0 };
 
   constructor() {
     super();
     this.item = undefined;
+    this.root = "";
     this.media = undefined;
+    this.thumb = undefined;
     this.position = 0;
     this.total = 0;
     this.strip = [];
@@ -257,8 +349,31 @@ export class BloomViewer extends LitElement {
   }
 
   override firstUpdated() {
-    const stage = this.renderRoot.querySelector(".stage");
-    if (stage) this.#resize.observe(stage);
+    for (const each of this.renderRoot.querySelectorAll(".stage, .strip")) {
+      this.#resize.observe(each);
+    }
+  }
+
+  override updated(changed: PropertyValues) {
+    if (changed.has("position") || changed.has("total")) this.#follow();
+  }
+
+  /** Keeps the shown item in view in the strip; scrolling by hand leaves it where it is. */
+  #follow() {
+    const strip = this.renderRoot.querySelector<HTMLElement>(".strip");
+    if (!strip?.clientWidth) return;
+    const to = scrollFor(this.position, strip.scrollLeft, strip.clientWidth, CELL);
+    if (to !== undefined) strip.scrollLeft = to;
+    this.#see();
+  }
+
+  #see() {
+    const strip = this.renderRoot.querySelector<HTMLElement>(".strip");
+    if (!strip?.clientWidth) return;
+    const range = inView(strip.scrollLeft, strip.clientWidth, CELL, this.total, BESIDE);
+    if (range.from === this.#range.from && range.to === this.#range.to) return;
+    this.#range = range;
+    this.#emit("bloom-range", range);
   }
 
   override disconnectedCallback() {
@@ -465,8 +580,13 @@ export class BloomViewer extends LitElement {
   }
 
   #picture() {
-    const { picture, item, media } = this;
+    const { picture, item, media, thumb } = this;
     const zoom = this.#zoom;
+    const failed = this.broken || (media && "error" in media);
+    // Stepping shows the next item at once, soft, and sharpens when its file is here.
+    if (thumb && item?.kind === "image" && !failed && (!picture || picture.url !== this.#url)) {
+      return html`<img class="soon" src=${thumb} alt=${item.name} draggable="false" />`;
+    }
     if (picture && zoom) {
       return html`<img
         src=${picture.url}
@@ -477,7 +597,7 @@ export class BloomViewer extends LitElement {
     }
     if (!item) return nothing;
     if (media && "error" in media) {
-      return html`<div class="message">Couldn't show ${item.name}.</div>`;
+      return html`<div class="message">Couldn't show ${item.name}.<br />${media.error}</div>`;
     }
     if (this.broken) {
       const what = item.kind === "video" ? "play" : "show";
@@ -541,10 +661,11 @@ export class BloomViewer extends LitElement {
     const name = this.item?.name ?? "";
     const place = `${this.position + 1} of ${this.total}`;
     return html`<header>
-        <button @click=${() => this.#emit("bloom-close")}>Grid</button>
-        <span>${place}</span>
-        <span class="name">${name}</span>
-        <span role="status">${this.notice}</span>
+        <div class="views" role="group" aria-label="View">
+          <button aria-pressed="false" @click=${() => this.#emit("bloom-close")}>Grid</button>
+          <button aria-pressed="true">Carousel</button>
+        </div>
+        <span class="notice" role="status">${this.notice}</span>
         ${this.item?.kind === "video" ? this.#videoTools() : this.#imageTools()}
         <button aria-pressed=${this.showInfo} @click=${() => this.toggleInfo()}>Info</button>
         <button @click=${() => this.#fullScreen()}>Full screen</button>
@@ -568,32 +689,56 @@ export class BloomViewer extends LitElement {
       >
         ${this.#picture()}
         ${this.slow ? html`<div class="spinner" role="progressbar" aria-label="Loading"></div>` : nothing}
+        <div class="side previous">
         <button
-          class="step previous"
+          class="step"
           aria-label="Previous"
           ?disabled=${this.position <= 0}
           @click=${() => this.#emit("bloom-step", -1)}
         >‹</button>
+        </div>
+        <div class="side next">
         <button
-          class="step next"
+          class="step"
           aria-label="Next"
           ?disabled=${this.position >= this.total - 1}
           @click=${() => this.#emit("bloom-step", 1)}
         >›</button>
+        </div>
       </div>
       ${this.showInfo ? this.#panel() : nothing}
       </div>
-      <div class="strip">
-        ${this.strip.map(
-          (entry) => html`<button
-            aria-label=${entry.item?.name ?? "Loading"}
-            aria-current=${entry.position === this.position ? "true" : "false"}
-            @click=${() => this.#emit("bloom-goto", entry.position)}
-          >
-            ${entry.thumb ? html`<img src=${entry.thumb} alt="" />` : nothing}
-          </button>`,
-        )}
+      <div
+        class="strip"
+        @scroll=${this.#see}
+        @wheel=${(event: WheelEvent) => {
+          // A mouse wheel only turns one way: let it slide the strip.
+          if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+          (event.currentTarget as Element).scrollLeft += event.deltaY;
+          event.preventDefault();
+        }}
+      >
+        <div class="track" style="width:${this.total * CELL}px">
+          ${repeat(
+            this.strip,
+            (entry) => entry.position,
+            (entry) => html`<button
+              tabindex="-1"
+              style="left:${entry.position * CELL}px"
+              aria-label=${entry.item?.name ?? "Loading"}
+              aria-current=${entry.position === this.position ? "true" : "false"}
+              @click=${() => this.#emit("bloom-goto", entry.position)}
+            >
+              ${
+                entry.thumb
+                  ? html`<img src=${entry.thumb} alt="" decoding="sync" />`
+                  : { video: "▶", audio: "♪", image: nothing }[entry.item?.kind ?? "image"]
+              }
+            </button>`,
+          )}
+        </div>
       </div>
+      <bloom-pathbar .root=${this.root} .section=${this.item?.section ?? ""} .file=${this.item?.name}></bloom-pathbar>
       <div class="announce" aria-live="polite">${this.total ? `${place}, ${name}` : ""}</div>`;
   }
 }

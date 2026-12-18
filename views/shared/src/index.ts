@@ -4,6 +4,7 @@
 export { connectView, type ViewClient } from "@srctool/sprout";
 /** What Bloom's views share: the connection to Croft and the way to the sidecar. */
 export { Carousel, type StripEntry } from "./carousel.js";
+export { type Crumb, crumbs } from "./crumbs.js";
 export { type EventHost, subscribe } from "./events.js";
 export {
   copyPath,
@@ -29,7 +30,13 @@ export {
   PROGRESS_TOPIC,
 } from "./folder.js";
 export { bytes, duration, type Info, ItemInfo, infoRows, type Played } from "./info.js";
-export { folderName, JUMP_TOPIC, jumpTarget, onJump, sendJump } from "./jump.js";
+export {
+  folderName,
+  JUMP_TOPIC,
+  jumpTarget,
+  onJump,
+  sendJump,
+} from "./jump.js";
 export {
   columnsFor,
   type Direction,
@@ -42,8 +49,11 @@ export {
   TILE_SIZES,
 } from "./layout.js";
 export { cannotShow, keptByControl, SPEEDS, speeds, togglePlay } from "./playback.js";
-export { commandSidecar, fakeSidecar, type Host, type Sidecar } from "./sidecar.js";
+export { type Scoped, type ScopedSidecar, scoped, scopedSidecar } from "./scope.js";
+export { fakeSidecar, type Host, hostSidecar, type Sidecar } from "./sidecar.js";
 export { around, KEEP_URLS, type Media, MediaUrls } from "./slides.js";
+export { inView, type Range, scrollFor } from "./strip.js";
+export { applyTheme, followTheme, schemeOf } from "./theme.js";
 export {
   type Show,
   THUMBS_TOPIC,
@@ -51,5 +61,6 @@ export {
   type ThumbStream,
   thumbLoader,
 } from "./thumbs.js";
+export { type FolderNode, folderTree } from "./tree.js";
 export { GridWindow, KEEP_THUMBS } from "./window.js";
 export { fitted, MAX_SCALE, panned, type Size, type Zoom, zoomed } from "./zoom.js";

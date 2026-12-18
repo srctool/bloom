@@ -39,13 +39,21 @@ test("FR-6 choosing a folder publishes bloom.jump under the sprout's id", async 
 
 test("FR-6 the grid hears jumps, the top folder included, and ignores other payloads", async () => {
   const host = fakeHost();
-  const heard: string[] = [];
+  const heard: (string | undefined)[] = [];
   await onJump(host, (section) => heard.push(section));
   assert.deepEqual(host.requests, [["events.subscribe", { topic: JUMP_TOPIC }]]);
-  for (const payload of [{ section: "a" }, { section: "" }, null, {}, { section: 3 }]) {
+  // `null` is the choice of everything.
+  for (const payload of [
+    { section: "a" },
+    { section: "" },
+    null,
+    {},
+    { section: 3 },
+    { section: null },
+  ]) {
     host.publish(JUMP_TOPIC, payload);
   }
-  assert.deepEqual(heard, ["a", ""]);
+  assert.deepEqual(heard, ["a", "", undefined]);
 });
 
 test("FR-6 a jump goes to the section's header", () => {

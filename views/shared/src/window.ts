@@ -20,7 +20,10 @@ export class GridWindow {
   #thumbs: ThumbLoader;
   #changed: () => void;
   #indexId: string | undefined;
+  /** May lag behind: shown until read again, so tiles don't blank while files are found. */
   #items = new Map<number, Item>();
+  /** The positions of `#items` that are right now. */
+  #fresh = new Set<number>();
   /** Oldest first. `url` is `null` for a file without a thumbnail. */
   #urls = new Map<string, { url: string | null; size: number }>();
   #stream: ThumbStream | undefined;
@@ -39,6 +42,13 @@ export class GridWindow {
     if (indexId === this.#indexId) return;
     this.#indexId = indexId;
     this.#urls.clear();
+    this.#items.clear();
+    this.moved();
+  }
+
+  /** Positions now count within something else: show nothing until they're read. */
+  reset(): void {
+    this.#items.clear();
     this.moved();
   }
 
@@ -46,7 +56,7 @@ export class GridWindow {
   moved(): void {
     this.#positions++;
     this.#turn++;
-    this.#items.clear();
+    this.#fresh.clear();
   }
 
   /** These files were written again or renamed: ask anew, showing the old thumbnail until then. */
@@ -59,6 +69,11 @@ export class GridWindow {
 
   item(position: number): Item | undefined {
     return this.#items.get(position);
+  }
+
+  /** The item at a position only if it's still the one there: for acting on it. */
+  fresh(position: number): Item | undefined {
+    return this.#fresh.has(position) ? this.#items.get(position) : undefined;
   }
 
   /** A URL, `null` for no thumbnail, `undefined` while it's still to come. */
@@ -87,7 +102,7 @@ export class GridWindow {
 
     const ids: string[] = [];
     for (const position of wanted) {
-      const id = this.#items.get(position)?.id;
+      const id = this.fresh(position)?.id;
       if (id === undefined) continue;
       const held = this.#urls.get(id);
       if (held?.size === size) this.#keep(id, held.url, size);
@@ -114,7 +129,7 @@ export class GridWindow {
 
   /** Reads the missing positions, one call for each unbroken run. */
   async #fetch(indexId: string, wanted: readonly number[]): Promise<void> {
-    const missing = wanted.filter((p) => !this.#items.has(p)).sort((a, b) => a - b);
+    const missing = wanted.filter((p) => !this.#fresh.has(p)).sort((a, b) => a - b);
     const runs: [number, number][] = [];
     for (const position of missing) {
       const run = runs.at(-1);
@@ -128,6 +143,7 @@ export class GridWindow {
       if (positions !== this.#positions) return;
       items.forEach((item, offset) => {
         this.#items.set(from + offset, item);
+        this.#fresh.add(from + offset);
       });
     }
   }

@@ -9,13 +9,12 @@ import type { Item, PositionResult } from "@srctool/bloom-protocol";
 
 import type { Sidecar } from "./sidecar.js";
 import { around, type Media, MediaUrls } from "./slides.js";
+import type { Range } from "./strip.js";
 import type { ThumbLoader } from "./thumbs.js";
 import { GridWindow } from "./window.js";
 
-/** Filmstrip items on each side of the shown one. */
-const STRIP = 5;
 /** Items on each side whose files are fetched ahead (NFR-4). */
-const AHEAD = 1;
+const AHEAD = 2;
 
 export interface StripEntry {
   position: number;
@@ -26,7 +25,11 @@ export interface StripEntry {
 
 export class Carousel {
   #sidecar: Sidecar;
+  /** The shown item and its neighbours. */
   #window: GridWindow;
+  /** What the filmstrip has in view, which scrolls on its own. */
+  #strip: GridWindow;
+  #range: Range = { from: 0, to: 0 };
   #urls: MediaUrls;
   #changed: () => void;
   #indexId = "";
@@ -43,6 +46,7 @@ export class Carousel {
     this.#sidecar = sidecar;
     this.#changed = changed;
     this.#window = new GridWindow(sidecar, thumbs, () => this.#refresh());
+    this.#strip = new GridWindow(sidecar, thumbs, changed);
     this.#urls = new MediaUrls(sidecar, preload, changed);
   }
 
@@ -63,14 +67,50 @@ export class Carousel {
     return this.#item && this.#urls.get(this.#item.id);
   }
 
+  /** A small copy of the shown item, there before the file is; `undefined` if none yet. */
+  get thumb(): string | undefined {
+    const id = this.#item?.id;
+    if (id === undefined) return undefined;
+    return this.#window.thumb(id) ?? this.#strip.thumb(id) ?? undefined;
+  }
+
+  /** The entries in view, in order; empty while closed. */
   strip(): StripEntry[] {
     if (this.#position === undefined) return [];
-    return around(this.#position, this.#total, STRIP)
-      .sort((a, b) => a - b)
-      .map((position) => {
-        const item = this.#window.item(position);
-        return { position, item, thumb: item && this.#window.thumb(item.id) };
-      });
+    const entries: StripEntry[] = [];
+    for (let position = this.#range.from; position < this.#upTo; position++) {
+      const item = this.#strip.item(position);
+      entries.push({ position, item, thumb: item && this.#strip.thumb(item.id) });
+    }
+    return entries;
+  }
+
+  /** Positions now count within another folder: forget what was read at them. */
+  reset(): void {
+    this.#window.reset();
+    this.#strip.reset();
+    this.#indexId = "";
+  }
+
+  /** Reads what the filmstrip has in view once more. */
+  again(): Promise<void> {
+    return this.see(this.#range);
+  }
+
+  get #upTo(): number {
+    return Math.min(this.#range.to, this.#total);
+  }
+
+  /** The filmstrip shows these positions now: read them and their thumbnails. */
+  async see(range: Range): Promise<void> {
+    this.#range = range;
+    const positions = Array.from(
+      { length: Math.max(0, this.#upTo - range.from) },
+      (_, i) => range.from + i,
+    );
+    this.#changed();
+    // The smallest thumbnails are enough for a filmstrip.
+    await this.#strip.show(positions, [], 1);
   }
 
   /**
@@ -81,12 +121,12 @@ export class Carousel {
     if (!stale && indexId === this.#indexId && total === this.#total) return;
     this.#indexId = indexId;
     this.#total = total;
-    this.#window.open(indexId);
-    this.#window.moved();
-    if (stale) {
-      this.#window.stale(stale);
-      this.#urls.forget(stale);
+    for (const window of [this.#window, this.#strip]) {
+      window.open(indexId);
+      window.moved();
+      if (stale) window.stale(stale);
     }
+    if (stale) this.#urls.forget(stale);
     const position = this.#position;
     if (position === undefined) return;
     if (total === 0) {
@@ -104,21 +144,22 @@ export class Carousel {
         // Not in this index any more.
       }
     }
-    if (this.#position !== undefined) await this.open(next);
+    if (this.#position === undefined) return;
+    await Promise.all([this.open(next), this.see(this.#range)]);
   }
 
   async open(position: number): Promise<void> {
     if (this.#total === 0) return;
     const at = Math.min(this.#total - 1, Math.max(0, position));
     this.#position = at;
-    this.#item = this.#window.item(at);
+    this.#item = this.#window.fresh(at);
     this.#changed();
-    // The smallest thumbnails are enough for a filmstrip.
-    await this.#window.show(around(at, this.#total, STRIP), [], 1);
+    // 256 px: what stands in for the picture while it loads.
+    await this.#window.show(around(at, this.#total, AHEAD), [], 3);
     if (this.#position !== at) return;
     this.#refresh();
     const wanted = around(at, this.#total, AHEAD)
-      .map((each) => this.#window.item(each))
+      .map((each) => this.#window.fresh(each))
       .filter((item) => item !== undefined);
     await this.#urls.want(wanted);
   }
@@ -137,7 +178,7 @@ export class Carousel {
   }
 
   #refresh(): void {
-    if (this.#position !== undefined) this.#item = this.#window.item(this.#position);
+    if (this.#position !== undefined) this.#item = this.#window.fresh(this.#position);
     this.#changed();
   }
 }

@@ -69,13 +69,9 @@ impl Thumbs {
     async fn running(&self, ctx: &Context) -> Result<&Running, RpcError> {
         self.running
             .get_or_try_init(|| async {
-                let answer: Value = ctx.client.call("storage.cachePath", &json!({})).await?;
-                let folder = answer["path"].as_str().ok_or_else(|| {
-                    error(ErrorCode::InternalError, "The host gave no cache folder.")
-                })?;
-                let cache =
-                    Cache::open(&PathBuf::from(folder).join("thumbs"), DEFAULT_MAX_BYTES)
-                        .map_err(|failed| error(ErrorCode::InternalError, failed.to_string()))?;
+                let folder = cache_folder(ctx).await?;
+                let cache = Cache::open(&folder.join("thumbs"), DEFAULT_MAX_BYTES)
+                    .map_err(|failed| error(ErrorCode::InternalError, failed.to_string()))?;
                 let (events, received) = mpsc::unbounded_channel();
                 let active = Active::default();
                 tokio::spawn(deliver(ctx.clone(), received, active.clone()));
@@ -139,6 +135,22 @@ impl Thumbs {
             }
         }
     }
+}
+
+/// The host's cache folder for this sprout. Croft doesn't serve it yet, so until it does the
+/// thumbnails go under the system's temporary folder: still outside the project (BL-1).
+async fn cache_folder(ctx: &Context) -> Result<PathBuf, RpcError> {
+    let answer: Value = match ctx.client.call("storage.cachePath", &json!({})).await {
+        Ok(answer) => answer,
+        Err(refused) if refused.code == ErrorCode::MethodNotFound => {
+            return Ok(std::env::temp_dir().join("bloom-preview-cache"));
+        }
+        Err(refused) => return Err(refused),
+    };
+    answer["path"]
+        .as_str()
+        .map(PathBuf::from)
+        .ok_or_else(|| error(ErrorCode::InternalError, "The host gave no cache folder."))
 }
 
 fn entry(event: Event) -> Option<(RequestId, Option<Value>)> {

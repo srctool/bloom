@@ -4,11 +4,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { commandSidecar, fakeSidecar } from "./sidecar.js";
+import { fakeSidecar, hostSidecar } from "./sidecar.js";
 
-test("a call runs the command of the same name with the params as args", async () => {
+test("a call goes to the sidecar method of the same name", async () => {
   const sent: unknown[] = [];
-  const sidecar = commandSidecar({
+  const sidecar = hostSidecar({
     request: async (method: string, params?: unknown) => {
       sent.push([method, params]);
       return { total: 3 };
@@ -17,13 +17,13 @@ test("a call runs the command of the same name with the params as args", async (
   assert.deepEqual(await sidecar.call("bloom.open", { root: "." }), { total: 3 });
   await sidecar.call("bloom.ffmpeg.status");
   assert.deepEqual(sent, [
-    ["commands.execute", { id: "bloom.open", args: { root: "." } }],
-    ["commands.execute", { id: "bloom.ffmpeg.status" }],
+    ["sidecar.call", { method: "bloom.open", params: { root: "." } }],
+    ["sidecar.call", { method: "bloom.ffmpeg.status" }],
   ]);
 });
 
 test("the host's error reaches the caller", async () => {
-  const sidecar = commandSidecar({
+  const sidecar = hostSidecar({
     request: async () => {
       throw new Error("No command bloom.open.");
     },

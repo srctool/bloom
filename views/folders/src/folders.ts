@@ -2,82 +2,175 @@
 // Copyright (C) 2026 Bloom contributors
 
 /**
- * The folders list (B2, FR-6): every section with its count, in the grid's order. It shows state
- * and reports which folder was chosen; telling the grid is `main.ts`'s job.
+ * The folders list (B2, FR-6): a tree of the folders with their counts, in the grid's order. It
+ * shows state and reports which folder was chosen; telling the grid is `main.ts`'s job.
  */
 import type { FilterEvent } from "@srctool/bloom-protocol";
-import { EVERYTHING, emptyMessage, type FolderState, folderName } from "@srctool/bloom-shared";
+import {
+  EVERYTHING,
+  emptyMessage,
+  type FolderNode,
+  type FolderState,
+  folderTree,
+} from "@srctool/bloom-shared";
 import { css, html, LitElement, nothing } from "lit";
 
 /** Fired when a folder is chosen. */
 export interface JumpDetail {
-  section: string;
+  /** `undefined` for everything. */
+  section: string | undefined;
 }
+
+const FOLDER = html`<svg viewBox="0 0 16 16" aria-hidden="true">
+  <path
+    d="M1 4a1.5 1.5 0 0 1 1.5-1.5h3.6l1.6 1.8h5.8A1.5 1.5 0 0 1 15 5.8v6.7a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 1 12.5z"
+    fill="currentColor"
+  />
+</svg>`;
 
 export class BloomFolders extends LitElement {
   static override properties = {
     folder: { attribute: false },
+    root: { attribute: false },
     query: { attribute: false },
     current: { state: true },
+    open: { state: true },
   };
 
+  /* Finder's sidebar: compact rows, a chevron, a folder, the name, and a soft highlight. */
   static override styles = css`
     :host {
       display: block;
       height: 100vh;
       overflow: auto;
-      font-family: system-ui, sans-serif;
-      font-size: 13px;
+      font-family: var(--camo-type-body-medium-family, system-ui, sans-serif);
+      font-size: var(--camo-type-body-medium-size, 13px);
+      background: var(--camo-color-surface-container-low, Canvas);
+      color: var(--camo-color-on-surface, CanvasText);
+      user-select: none;
     }
     p {
       margin: 8px 12px;
     }
     ul {
       margin: 0;
-      padding: 4px;
+      padding: 0;
       list-style: none;
     }
-    button {
+    nav {
+      padding: 6px 8px;
+    }
+    .folder {
       display: flex;
-      justify-content: space-between;
-      gap: 8px;
-      width: 100%;
-      padding: 4px 8px;
-      border: 0;
+      align-items: center;
+      height: 28px;
+      padding: 0 8px 0 calc(var(--depth) * 16px + 2px);
       border-radius: 6px;
+    }
+    .folder:hover {
+      background: var(--camo-color-surface-container-high, ButtonFace);
+    }
+    .folder.current {
+      background: var(--camo-color-secondary-container, Highlight);
+      color: var(--camo-color-on-secondary-container, HighlightText);
+    }
+    button {
+      border: 0;
       background: none;
       color: inherit;
       font: inherit;
-      text-align: left;
-      cursor: pointer;
+      cursor: default;
     }
-    button:hover,
-    button[aria-current="true"] {
-      background: color-mix(in srgb, currentColor 10%, transparent);
+    .toggle,
+    .leaf {
+      display: grid;
+      place-items: center;
+      flex: none;
+      width: 18px;
+      height: 100%;
+      padding: 0;
+    }
+    .toggle svg {
+      width: 10px;
+      height: 10px;
+      opacity: 0.6;
+    }
+    .toggle[aria-expanded="true"] svg {
+      rotate: 90deg;
+    }
+    .choose {
+      display: flex;
+      flex: 1;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      height: 100%;
+      padding: 0;
+      text-align: left;
+    }
+    .choose svg {
+      flex: none;
+      width: 16px;
+      height: 16px;
+      color: var(--camo-color-primary, Highlight);
     }
     .path {
+      flex: 1;
       overflow: hidden;
       white-space: nowrap;
       text-overflow: ellipsis;
     }
     .count {
+      font-size: var(--camo-type-label-small-size, 11px);
       opacity: 0.6;
+    }
+    :focus-visible {
+      outline: 2px solid var(--camo-color-primary, Highlight);
+      outline-offset: -2px;
+    }
+    /* Squeezed to a rail by the host: the folders' icons alone, named by their tooltips. */
+    @media (max-width: 80px) {
+      :host {
+        scrollbar-width: none;
+      }
+      nav {
+        padding: 4px;
+      }
+      p,
+      .toggle,
+      .leaf,
+      .path,
+      .count {
+        display: none;
+      }
+      .folder {
+        padding: 0;
+      }
+      .choose {
+        justify-content: center;
+      }
     }
   `;
 
   declare folder: FolderState | undefined;
+  /** The project's name, for the row that shows everything. */
+  declare root: string;
   /** What the counts are filtered by, as the grid is. */
   declare query: FilterEvent;
   declare private current: string | undefined;
+  /** The paths of the folders showing their subfolders; the tree starts closed. */
+  declare private open: Set<string>;
 
   constructor() {
     super();
     this.folder = undefined;
+    this.root = "";
     this.query = EVERYTHING;
     this.current = undefined;
+    this.open = new Set();
   }
 
-  #choose(section: string) {
+  #choose(section: string | undefined) {
     this.current = section;
     const detail: JumpDetail = { section };
     this.dispatchEvent(new CustomEvent("bloom-jump", { detail }));
@@ -91,6 +184,46 @@ export class BloomFolders extends LitElement {
     return folder.kind === "walking" ? "Looking for folders…" : emptyMessage(this.query);
   }
 
+  #toggle(path: string) {
+    const open = new Set(this.open);
+    if (!open.delete(path)) open.add(path);
+    this.open = open;
+  }
+
+  #node(node: FolderNode, depth: number): unknown {
+    const { name, path, count, children } = node;
+    const open = this.open.has(path);
+    return html`<li>
+      <div class="folder ${this.current === path ? "current" : ""}" style="--depth:${depth}">
+        ${
+          children.length > 0
+            ? html`<button
+                class="toggle"
+                aria-label=${`${open ? "Collapse" : "Expand"} ${name}`}
+                aria-expanded=${open}
+                @click=${() => this.#toggle(path)}
+              >
+                <svg viewBox="0 0 10 10" aria-hidden="true">
+                  <path d="M3 1l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" />
+                </svg>
+              </button>`
+            : html`<span class="leaf"></span>`
+        }
+        <button
+          class="choose"
+          title=${path || name}
+          aria-current=${this.current === path ? "true" : "false"}
+          @click=${() => this.#choose(path)}
+        >
+          ${FOLDER}
+          <span class="path">${name}</span>
+          <span class="count">${count}</span>
+        </button>
+      </div>
+      ${open ? html`<ul>${children.map((child) => this.#node(child, depth + 1))}</ul>` : nothing}
+    </li>`;
+  }
+
   override render() {
     const status = this.#status();
     const folder = this.folder;
@@ -98,18 +231,26 @@ export class BloomFolders extends LitElement {
     return html`${status ? html`<p role="status">${status}</p>` : nothing}
       <nav aria-label="Folders">
         <ul>
-          ${sections.map(
-            ({ path, count }) => html`<li>
-              <button
-                title=${folderName(path)}
-                aria-current=${this.current === path ? "true" : "false"}
-                @click=${() => this.#choose(path)}
-              >
-                <span class="path">${folderName(path)}</span>
-                <span class="count">${count}</span>
-              </button>
-            </li>`,
-          )}
+          ${
+            sections.length > 0
+              ? html`<li>
+                  <div class="folder ${this.current === undefined ? "current" : ""}" style="--depth:0">
+                    <span class="leaf"></span>
+                    <button
+                      class="choose"
+                      title=${this.root || "All"}
+                      aria-current=${this.current === undefined ? "true" : "false"}
+                      @click=${() => this.#choose(undefined)}
+                    >
+                      ${FOLDER}
+                      <span class="path">${this.root || "All"}</span>
+                      <span class="count">${sections.reduce((sum, each) => sum + each.count, 0)}</span>
+                    </button>
+                  </div>
+                </li>`
+              : nothing
+          }
+          ${folderTree(sections).map((node) => this.#node(node, 0))}
         </ul>
       </nav>`;
   }

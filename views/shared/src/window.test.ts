@@ -109,7 +109,7 @@ test("FR-1 when the walk adds files, positions are read again", async () => {
   grid.open("1");
   await grid.show([0, 1], [], 2);
   grid.moved();
-  assert.equal(grid.item(0), undefined);
+  assert.equal(grid.fresh(0), undefined);
   await grid.show([0, 1], [], 2);
   assert.equal(fetched.length, 2);
 });
@@ -135,4 +135,18 @@ test("FR-11 a rewritten file's thumbnail is asked again, keeping the old until t
   assert.equal(grid.thumb("i0"), "data:old");
   await grid.show([0, 1], [], 2);
   assert.deepEqual(requests[1]?.ids, ["i0"]);
+});
+
+test("FR-4 while positions are read again, the grid keeps showing what it had", async () => {
+  const { grid, fetched } = fakes();
+  grid.open("1");
+  await grid.show([0, 1], [], 2);
+  grid.moved();
+  assert.equal(grid.item(0)?.name, "0.png", "no blank tiles in between");
+  assert.equal(grid.fresh(0), undefined, "but not something to act on");
+  await grid.show([0, 1], [], 2);
+  assert.equal(grid.fresh(0)?.name, "0.png");
+  assert.equal(fetched.length, 2);
+  grid.open("2");
+  assert.equal(grid.item(0), undefined, "another folder starts empty");
 });

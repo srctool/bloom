@@ -1,19 +1,24 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (C) 2026 Bloom contributors
 
-import type { FilterEvent, Item, PositionResult } from "@srctool/bloom-protocol";
+import type { FilterEvent, IndexChanged, Item, PositionResult } from "@srctool/bloom-protocol";
 /** The gallery view: connects the grid to Croft and the sidecar. */
 import {
   Carousel,
-  commandSidecar,
   connectView,
   copyPath,
   EVERYTHING,
+  type FolderState,
   followFolder,
+  followTheme,
   GridWindow,
+  hostSidecar,
   ItemInfo,
   onJump,
+  type Range,
   rename,
+  scoped,
+  scopedSidecar,
   sendFilter,
   thumbLoader,
   trash,
@@ -33,6 +38,8 @@ interface MenuDetail {
 }
 
 document.body.style.margin = "0";
+document.body.style.background = "var(--camo-color-surface, Canvas)";
+document.body.style.color = "var(--camo-color-on-surface, CanvasText)";
 const gallery = document.createElement("bloom-gallery");
 document.body.append(gallery);
 // The carousel lies over the grid, which keeps its place underneath (AC-3).
@@ -54,8 +61,11 @@ croft.handle("lifecycle.restoreState", (params) => {
   return null;
 });
 
-croft.ready.then(async () => {
-  const sidecar = commandSidecar(croft);
+croft.ready.then(async ({ theme }) => {
+  await followTheme(croft, document.documentElement.style, theme);
+  const whole = hostSidecar(croft);
+  // The grid and the carousel count positions within the folder chosen in the folders list.
+  const sidecar = scopedSidecar(whole);
   const thumbs = await thumbLoader(croft, sidecar);
   const grid = new GridWindow(sidecar, thumbs, () => gallery.refresh());
   gallery.tiles = grid;
@@ -65,6 +75,12 @@ croft.ready.then(async () => {
   });
 
   const report = (error: unknown) => console.error(error);
+  // Only the path bar uses the name, so it may come late or not at all.
+  croft.request("projects.active").then((answer) => {
+    const name = (answer as { project?: { name?: string } } | null)?.project?.name ?? "";
+    gallery.root = name;
+    viewer.root = name;
+  }, report);
   const preload = (url: string) => {
     new Image().src = url;
   };
@@ -90,6 +106,7 @@ croft.ready.then(async () => {
     viewer.total = carousel.total;
     viewer.item = carousel.item;
     viewer.media = carousel.media;
+    viewer.thumb = carousel.thumb;
     viewer.strip = carousel.strip();
     tell();
   });
@@ -107,6 +124,9 @@ croft.ready.then(async () => {
   gallery.addEventListener("bloom-open", (event) => {
     carousel.open((event as CustomEvent<number>).detail).catch(report);
     viewer.updateComplete.then(() => viewer.focus());
+  });
+  viewer.addEventListener("bloom-range", (event) => {
+    carousel.see((event as CustomEvent<Range>).detail).catch(report);
   });
   viewer.addEventListener("bloom-close", leave);
   viewer.addEventListener("bloom-step", (event) => {
@@ -135,14 +155,14 @@ croft.ready.then(async () => {
   };
   gallery.addEventListener("bloom-menu", (event) => {
     const { position, x, y } = (event as CustomEvent<MenuDetail>).detail;
-    offer(grid.item(position), x, y);
+    offer(grid.fresh(position), x, y);
   });
   viewer.addEventListener("bloom-menu", (event) => {
     const { x, y } = (event as CustomEvent<MenuDetail>).detail;
     offer(carousel.item, x, y);
   });
   gallery.addEventListener("bloom-trash", (event) => {
-    toTrash(grid.item((event as CustomEvent<number>).detail));
+    toTrash(grid.fresh((event as CustomEvent<number>).detail));
   });
   viewer.addEventListener("bloom-trash", () => toTrash(carousel.item));
   menu.addEventListener("bloom-choose", (event) => {
@@ -153,18 +173,18 @@ croft.ready.then(async () => {
     else if (chosen === "trash") toTrash(target);
   });
 
-  await onJump(croft, (section) => {
-    carousel.close();
-    gallery.jump(section).catch(report);
-  });
-
+  /** The folder the user chose; `undefined` is everything. */
+  let chosen: string | undefined;
+  let latest: (FolderState & { kind: "walking" | "ready" }) | undefined;
   let shown = "";
-  const following = followFolder(croft, sidecar, (folder, change) => {
-    gallery.folder = folder;
-    if (folder.kind === "failed") return;
-    grid.open(folder.indexId);
+  const show = (change?: IndexChanged) => {
+    if (!latest) return;
+    const view = scoped(latest.sections, chosen);
+    sidecar.to(view.from, view.total);
+    gallery.folder = { ...latest, sections: view.sections, total: view.total };
+    grid.open(latest.indexId);
     // New files shift the positions after them, and another filter changes them all.
-    const now = `${folder.indexId}:${folder.total}`;
+    const now = `${latest.indexId}:${view.from}:${view.total}`;
     if (now === shown && !change) return;
     shown = now;
     const stale = change && [...change.added, ...change.renamed].map((each) => each.id);
@@ -174,15 +194,43 @@ croft.ready.then(async () => {
     if (stale) grid.stale(stale);
     grid.moved();
     gallery.invalidate();
-    carousel.folder(folder.indexId, folder.total, stale).catch(report);
+    carousel.folder(latest.indexId, view.total, stale).catch(report);
     if (stale && carousel.item && stale.includes(carousel.item.id)) info.refresh().catch(report);
     if (selected !== undefined) {
-      const params = { indexId: folder.indexId, id: kept ?? "" };
+      const params = { indexId: latest.indexId, id: kept ?? "" };
       sidecar.call("bloom.position", params).then(
         (result) => gallery.select((result as PositionResult).index),
         () => gallery.select(undefined),
       );
     }
+  };
+
+  // A folder acts as a filter: only it is shown, until another is chosen.
+  await onJump(croft, (folder) => {
+    chosen = folder;
+    gallery.scope = folder;
+    const open = carousel.position !== undefined;
+    carousel.close();
+    carousel.reset();
+    grid.reset();
+    gallery.restart();
+    shown = "";
+    show();
+    if (open) {
+      carousel
+        .open(0)
+        .then(() => carousel.again())
+        .catch(report);
+    }
+  });
+
+  const following = followFolder(croft, whole, (folder, change) => {
+    if (folder.kind === "failed") {
+      gallery.folder = folder;
+      return;
+    }
+    latest = folder;
+    show(change);
   });
   gallery.addEventListener("bloom-filter", (event) => {
     const query = (event as CustomEvent<FilterEvent>).detail;

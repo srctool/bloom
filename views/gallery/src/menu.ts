@@ -22,12 +22,13 @@ export class BloomMenu extends LitElement {
       flex-direction: column;
       min-width: 160px;
       padding: 4px;
-      border: 1px solid color-mix(in srgb, CanvasText 20%, transparent);
+      border: 1px solid var(--camo-color-outline-variant, ButtonBorder);
       border-radius: 6px;
-      background: Canvas;
-      color: CanvasText;
-      box-shadow: 0 4px 16px rgb(0 0 0 / 25%);
-      font: 13px system-ui, sans-serif;
+      background: var(--camo-color-surface-container-high, Canvas);
+      color: var(--camo-color-on-surface, CanvasText);
+      box-shadow: 0 4px 16px color-mix(in srgb, var(--camo-color-scrim, CanvasText) 25%, transparent);
+      font-family: var(--camo-type-body-medium-family, system-ui, sans-serif);
+      font-size: var(--camo-type-body-medium-size, 13px);
     }
     :host([hidden]) {
       display: none;
@@ -43,8 +44,8 @@ export class BloomMenu extends LitElement {
     }
     button:hover,
     button:focus-visible {
-      background: Highlight;
-      color: HighlightText;
+      background: var(--camo-color-primary, Highlight);
+      color: var(--camo-color-on-primary, HighlightText);
       outline: none;
     }
   `;

@@ -69,12 +69,34 @@ test("AC-3 closing says where the grid should be", async () => {
   assert.equal(carousel.close(), undefined);
 });
 
-test("FR-8 the filmstrip is the items around the shown one, in order", async () => {
-  const { carousel } = fakes(Array.from({ length: 30 }, (_, i) => `i${i}`));
-  await carousel.folder("1", 30);
+test("FR-8 the filmstrip has every item, and reads the ones in view", async () => {
+  const { carousel } = fakes(Array.from({ length: 300 }, (_, i) => `i${i}`));
+  await carousel.folder("1", 300);
   await carousel.open(10);
-  const positions = carousel.strip().map((entry) => entry.position);
-  assert.deepEqual(positions, [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
+  await carousel.see({ from: 200, to: 203 });
+  assert.deepEqual(
+    carousel.strip().map((entry) => [entry.position, entry.item?.id]),
+    [
+      [200, "i200"],
+      [201, "i201"],
+      [202, "i202"],
+    ],
+  );
+  // Looking elsewhere in the strip doesn't change what's shown large.
+  assert.deepEqual(shown(carousel), [10, "i10"]);
+  await carousel.step(1);
+  assert.deepEqual(shown(carousel), [11, "i11"]);
+  assert.equal(carousel.strip()[0]?.position, 200);
+});
+
+test("FR-8 scrolling while a step is loading doesn't lose the shown item", async () => {
+  const { carousel } = fakes(Array.from({ length: 300 }, (_, i) => `i${i}`));
+  await carousel.folder("1", 300);
+  const opening = carousel.open(10);
+  const looking = carousel.see({ from: 200, to: 203 });
+  await Promise.all([opening, looking]);
+  assert.deepEqual(shown(carousel), [10, "i10"]);
+  assert.deepEqual(carousel.media, { url: "u:i10" });
 });
 
 test("FR-8 files found while it's open don't change what's shown", async () => {
