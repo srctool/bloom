@@ -11,7 +11,8 @@
   },
   "dependencies": {
     "@srctool/bloom-protocol": "workspace:*",
-    "@srctool/sprout": "https://github.com/srctool/croft/releases/download/v0.2.0/srctool-sprout-0.2.0.tgz"
+    "@srctool/sprout": "https://github.com/srctool/croft/releases/download/v0.2.0/srctool-sprout-0.2.0.tgz",
+    "lit": "^3.3.3"
   },
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -19,6 +20,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./toolbar": {
+      "types": "./dist/toolbar.d.ts",
+      "default": "./dist/toolbar.js"
     }
   },
   "devDependencies": {

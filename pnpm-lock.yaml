@@ -62,6 +62,9 @@ importers:
       '@srctool/sprout':
         specifier: https://github.com/srctool/croft/releases/download/v0.2.0/srctool-sprout-0.2.0.tgz
         version: https://github.com/srctool/croft/releases/download/v0.2.0/srctool-sprout-0.2.0.tgz
+      lit:
+        specifier: ^3.3.3
+        version: 3.3.3
     devDependencies:
       '@types/node':
         specifier: ^26.0.0
