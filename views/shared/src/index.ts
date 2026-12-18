@@ -51,13 +51,16 @@ export {
 export {
   columnsFor,
   type Direction,
+  flatLayout,
   layout,
   move,
   positionsIn,
   type Row,
   rowOf,
   sectionOf,
+  stepSize,
   TILE_SIZES,
+  tileEdge,
 } from "./layout.js";
 export { cannotShow, keptByControl, SPEEDS, speeds, togglePlay } from "./playback.js";
 export { type Scoped, type ScopedSidecar, scoped, scopedSidecar } from "./scope.js";

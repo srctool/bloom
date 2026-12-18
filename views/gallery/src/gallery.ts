@@ -16,20 +16,25 @@ import {
   EVERYTHING,
   emptyMessage,
   type FolderState,
+  flatLayout,
   folderName,
-  jumpTarget,
-  layout,
   move,
   positionsIn,
   type Row,
   rowOf,
-  sectionOf,
+  stepSize,
   TILE_SIZES,
+  tileEdge,
 } from "@srctool/bloom-shared";
 import { css, html, LitElement, nothing, type PropertyValues, svg } from "lit";
 
-const GAP = 8;
-const PADDING = 12;
+/** As in Apple Photos' All Photos: tiles nearly touch and run to the edges. */
+const GAP = 2;
+const PADDING = 0;
+/** Toolbar padding; the grid itself has none. */
+const BAR = 12;
+/** Wheel distance of a trackpad pinch that makes one size step. */
+const PINCH_STEP = 40;
 /** Rows beyond the screen, on each side, whose thumbnails are asked for early. */
 const MARGIN_ROWS = 6;
 /** A pause in typing before the name filter is applied. */
@@ -54,7 +59,6 @@ export interface Tiles {
 
 /** What's remembered about the grid (FR-5). */
 export interface GridState {
-  collapsed: string[];
   size: number;
 }
 
@@ -85,9 +89,9 @@ export class BloomGallery extends LitElement {
     scope: { attribute: false },
     query: { state: true },
     size: { type: Number },
-    collapsed: { attribute: false },
     selected: { state: true },
     columns: { state: true },
+    edge: { state: true },
   };
 
   static override styles = css`
@@ -102,7 +106,7 @@ export class BloomGallery extends LitElement {
       display: flex;
       justify-content: space-between;
       gap: 1rem;
-      padding: 8px ${PADDING}px;
+      padding: 8px ${BAR}px;
       flex-wrap: wrap;
     }
     button,
@@ -176,84 +180,37 @@ export class BloomGallery extends LitElement {
       min-height: 0;
       outline: none;
     }
-    .section,
     .row {
-      width: 100%;
       box-sizing: border-box;
-      padding: 0 ${PADDING}px;
-    }
-    .section button {
-      width: 100%;
-      padding: 8px 0 6px;
-      border: 0;
-      background: none;
-      color: inherit;
-      font: inherit;
-      font-weight: 600;
-      text-align: left;
-      cursor: pointer;
-    }
-    .row {
+      padding: 0 ${PADDING}px ${GAP}px;
       display: flex;
       gap: ${GAP}px;
-      padding-bottom: ${GAP}px;
     }
-    /* As in Finder: the picture on the view's own background, its name below. */
+    /* Square, cropped to fill; the name is in the info panel, so none is drawn here. */
     .tile {
+      position: relative;
       flex: none;
       min-width: 0;
-      text-align: center;
+      overflow: hidden;
+      background: var(--camo-color-surface-container, ButtonFace);
       cursor: default;
     }
-    .picture {
-      position: relative;
-      display: grid;
-      place-items: center;
-      border-radius: 8px;
-      overflow: hidden;
+    .tile img {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
     }
-    .picture img {
-      width: calc(100% - 8px);
-      height: calc(100% - 8px);
-      object-fit: contain;
-    }
-    /* Holds the place of a thumbnail still on its way. */
-    .waiting {
-      width: 72%;
-      height: 72%;
-      border-radius: 6px;
-      background: var(--camo-color-surface-container, ButtonFace);
-    }
-    .picture svg {
+    .tile svg {
+      position: absolute;
+      inset: 30%;
       width: 40%;
       height: 40%;
       color: var(--camo-color-on-surface-variant, GrayText);
     }
-    /* Room for two lines even when one is used: rows of different heights would make the
-       virtualized list shift as it scrolls. */
-    .label {
-      height: 2.7em;
-      margin-top: 4px;
-    }
-    .name {
-      display: -webkit-box;
-      -webkit-box-orient: vertical;
-      -webkit-line-clamp: 2;
-      overflow: hidden;
-      overflow-wrap: anywhere;
-      width: fit-content;
-      max-width: 100%;
-      margin: 0 auto;
-      padding: 0 6px;
-      border-radius: 4px;
-      line-height: 1.35;
-    }
-    .tile[aria-selected="true"] .picture {
-      background: var(--camo-color-surface-container-high, ButtonFace);
-    }
-    .tile[aria-selected="true"] .name {
-      background: var(--camo-color-primary, Highlight);
-      color: var(--camo-color-on-primary, HighlightText);
+    .tile[aria-selected="true"] {
+      outline: 3px solid var(--camo-color-primary, Highlight);
+      outline-offset: -3px;
     }
     .badge {
       position: absolute;
@@ -275,7 +232,8 @@ export class BloomGallery extends LitElement {
   declare size: number;
   /** Whether the folder tree is showing, docked or peeking. */
   declare treeOpen: boolean;
-  declare collapsed: Set<string>;
+  /** The tile edge that fills the row; set when the width or the size changes. */
+  declare private edge: number;
   declare private selected: number | undefined;
   declare private columns: number;
   tiles: Tiles | undefined;
@@ -287,6 +245,7 @@ export class BloomGallery extends LitElement {
   #typing: ReturnType<typeof setTimeout> | undefined;
   /** Typed but not yet applied. */
   #name: string | undefined;
+  #pinch = 0;
   #resize = new ResizeObserver(() => this.#measure());
 
   constructor() {
@@ -297,7 +256,7 @@ export class BloomGallery extends LitElement {
     this.scope = undefined;
     this.query = EVERYTHING;
     this.size = 3;
-    this.collapsed = new Set();
+    this.edge = TILE_SIZES[2];
     this.selected = undefined;
     this.columns = 1;
   }
@@ -305,19 +264,24 @@ export class BloomGallery extends LitElement {
   override connectedCallback() {
     super.connectedCallback();
     this.#resize.observe(this);
+    // A trackpad pinch arrives as a wheel event with ctrlKey set, and the page would zoom unless
+    // it's cancelled, so this listener can't be passive.
+    this.addEventListener("wheel", this.#wheel, { passive: false });
+    window.addEventListener("keydown", this.#zoomKeys);
   }
 
   override disconnectedCallback() {
     this.#resize.disconnect();
+    this.removeEventListener("wheel", this.#wheel);
+    window.removeEventListener("keydown", this.#zoomKeys);
     super.disconnectedCallback();
   }
 
   get remembered(): GridState {
-    return { collapsed: [...this.collapsed], size: this.size };
+    return { size: this.size };
   }
 
   restore(state: Partial<GridState> | null | undefined) {
-    this.collapsed = new Set(state?.collapsed ?? []);
     this.size = state?.size ?? this.size;
     this.#measure();
   }
@@ -353,14 +317,43 @@ export class BloomGallery extends LitElement {
     this.refresh();
   }
 
+  /** Bigger tiles, fewer to a row, or the other way round (FR-4). */
+  #zoom(zoom: "in" | "out") {
+    const size = stepSize(this.size, zoom);
+    if (size === this.size) return;
+    this.size = size;
+    this.#changed();
+  }
+
+  #wheel = (event: WheelEvent) => {
+    if (!event.ctrlKey) return;
+    event.preventDefault();
+    // Pinching out sends a negative delta; add it up so a slow pinch still makes a step.
+    this.#pinch -= event.deltaY;
+    if (Math.abs(this.#pinch) < PINCH_STEP) return;
+    this.#zoom(this.#pinch > 0 ? "in" : "out");
+    this.#pinch = 0;
+  };
+
+  #zoomKeys = (event: KeyboardEvent) => {
+    if (!(event.metaKey || event.ctrlKey) || this.checkVisibility?.() === false) return;
+    if (event.key === "=" || event.key === "+") this.#zoom("in");
+    else if (event.key === "-" || event.key === "_") this.#zoom("out");
+    else return;
+    event.preventDefault();
+  };
+
   #measure() {
     const tile = TILE_SIZES[this.size - 1] ?? TILE_SIZES[2];
-    this.columns = columnsFor(this.clientWidth - 2 * PADDING, tile, GAP);
+    const width = this.clientWidth - 2 * PADDING;
+    this.columns = columnsFor(width, tile, GAP);
+    this.edge = tileEdge(width, this.columns, GAP);
   }
 
   override willUpdate() {
     const folder = this.folder;
-    const sections = folder && folder.kind !== "failed" ? folder.sections : [];
+    const total =
+      folder && folder.kind !== "failed" ? folder.sections.reduce((n, s) => n + s.count, 0) : 0;
     const indexId = folder && folder.kind !== "failed" ? folder.indexId : undefined;
     // Another filter: positions mean other items, so start from the top with no selection.
     if (indexId !== undefined && indexId !== this.#indexId) {
@@ -371,7 +364,7 @@ export class BloomGallery extends LitElement {
       }
       this.#indexId = indexId;
     }
-    this.#rows = layout(sections, this.columns, this.collapsed);
+    this.#rows = flatLayout(total, this.columns);
   }
 
   override updated(changed: PropertyValues) {
@@ -395,10 +388,6 @@ export class BloomGallery extends LitElement {
 
   /** Selects an item and brings it on screen, as when the carousel closes (AC-3). */
   async reveal(position: number) {
-    const folder = this.folder;
-    if (!folder || folder.kind === "failed") return;
-    const section = sectionOf(folder.sections, position);
-    if (section !== undefined && this.collapsed.has(section)) this.#toggle(section);
     this.selected = position;
     await this.updateComplete;
     const list = this.renderRoot.querySelector("lit-virtualizer");
@@ -427,31 +416,8 @@ export class BloomGallery extends LitElement {
     this.dispatchEvent(new CustomEvent("bloom-menu", { detail }));
   }
 
-  /** Scrolls a section to the top, expanding it first if needed (FR-6). */
-  async jump(section: string) {
-    const folder = this.folder;
-    if (!folder || folder.kind === "failed") return;
-    const target = jumpTarget(folder.sections, this.columns, this.collapsed, section);
-    if (!target) return;
-    if (this.collapsed.has(section)) {
-      this.collapsed = target.collapsed;
-      this.#changed();
-    }
-    await this.updateComplete;
-    const list = this.renderRoot.querySelector("lit-virtualizer");
-    await list?.updateComplete;
-    list?.element(target.row)?.scrollIntoView({ block: "start" });
-  }
-
   #changed() {
     this.dispatchEvent(new CustomEvent("bloom-state"));
-  }
-
-  #toggle(path: string) {
-    const collapsed = new Set(this.collapsed);
-    if (!collapsed.delete(path)) collapsed.add(path);
-    this.collapsed = collapsed;
-    this.#changed();
   }
 
   #filter(change: Partial<FilterEvent>) {
@@ -501,7 +467,6 @@ export class BloomGallery extends LitElement {
 
   #tile(position: number) {
     const item = this.tiles?.item(position);
-    const edge = TILE_SIZES[this.size - 1] ?? TILE_SIZES[2];
     const url = item && this.tiles?.thumb(item.id);
     const label = item
       ? `${item.name}, ${folderName(item.section)}, ${formatSize(item.size)}`
@@ -513,7 +478,7 @@ export class BloomGallery extends LitElement {
       aria-label=${label}
       aria-selected=${this.selected === position}
       title=${item?.name ?? ""}
-      style="width:${edge}px"
+      style="width:${this.edge}px;height:${this.edge}px"
       @click=${() => {
         this.selected = position;
         this.refresh();
@@ -526,32 +491,22 @@ export class BloomGallery extends LitElement {
         this.#menu(position, event.clientX, event.clientY);
       }}
     >
-      <div class="picture" style="height:${edge}px">
-        ${
-          url
-            ? html`<img src=${url} alt="" decoding="sync" />`
-            : url === null || (item && item.kind !== "image")
-              ? FILE
-              : html`<div class="waiting"></div>`
-        }
-        ${item?.kind === "video" ? html`<span class="badge">▶</span>` : nothing}
-        ${item?.kind === "audio" ? html`<span class="badge">♪</span>` : nothing}
-      </div>
-      <div class="label"><span class="name">${item?.name}</span></div>
+      ${
+        url
+          ? html`<img src=${url} alt="" decoding="sync" />`
+          : url === null || (item && item.kind !== "image")
+            ? FILE
+            : nothing
+      }
+      ${item?.kind === "video" ? html`<span class="badge">▶</span>` : nothing}
+      ${item?.kind === "audio" ? html`<span class="badge">♪</span>` : nothing}
     </div>`;
   }
 
   #row = (row: Row) => {
-    if (row.kind === "header") {
-      return html`<div class="section" role="row">
-        <div role="rowheader">
-          <button aria-expanded=${!row.collapsed} @click=${() => this.#toggle(row.path)}>
-            ${row.collapsed ? "▸" : "▾"} ${folderName(row.path)}
-          </button>
-        </div>
-      </div>`;
-    }
-    const positions = Array.from({ length: row.count }, (_, i) => row.from + i);
+    const positions = Array.from({ length: row.kind === "tiles" ? row.count : 0 }, (_, i) =>
+      row.kind === "tiles" ? row.from + i : 0,
+    );
     return html`<div class="row" role="row">${positions.map((p) => this.#tile(p))}</div>`;
   };
 
