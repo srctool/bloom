@@ -10,11 +10,12 @@ import type { Item, PositionResult } from "@srctool/bloom-protocol";
 import type { Sidecar } from "./sidecar.js";
 import { around, type Media, MediaUrls } from "./slides.js";
 import type { Range } from "./strip.js";
+import { ThumbCache } from "./thumbcache.js";
 import type { ThumbLoader } from "./thumbs.js";
 import { GridWindow } from "./window.js";
 
-/** Items on each side whose files are fetched ahead (NFR-4). */
-const AHEAD = 2;
+/** Items on each side whose files are fetched ahead (NFR-4): stepping a few times quickly still lands on a sharp picture. */
+const AHEAD = 3;
 
 export interface StripEntry {
   position: number;
@@ -40,13 +41,15 @@ export class Carousel {
   constructor(
     sidecar: Sidecar,
     thumbs: ThumbLoader,
-    preload: (url: string) => void,
+    preload: (id: string, url: string) => void,
     changed: () => void,
+    /** The grid's, so a thumbnail seen in one is there for the other (#69 C). */
+    cache: ThumbCache = new ThumbCache(),
   ) {
     this.#sidecar = sidecar;
     this.#changed = changed;
-    this.#window = new GridWindow(sidecar, thumbs, () => this.#refresh());
-    this.#strip = new GridWindow(sidecar, thumbs, changed);
+    this.#window = new GridWindow(sidecar, thumbs, () => this.#refresh(), cache);
+    this.#strip = new GridWindow(sidecar, thumbs, changed, cache);
     this.#urls = new MediaUrls(sidecar, preload, changed);
   }
 
@@ -154,14 +157,17 @@ export class Carousel {
     this.#position = at;
     this.#item = this.#window.fresh(at);
     this.#changed();
-    // 256 px: what stands in for the picture while it loads.
-    await this.#window.show(around(at, this.#total, AHEAD), [], 3);
+    const near = around(at, this.#total, AHEAD);
+    // The items first, then the files and the small stand-ins together: the files used to wait
+    // for the thumbnails' round trip, which is when a picture stayed blurry (#69 C).
+    await this.#window.read(near);
     if (this.#position !== at) return;
     this.#refresh();
-    const wanted = around(at, this.#total, AHEAD)
+    const wanted = near
       .map((each) => this.#window.fresh(each))
       .filter((item) => item !== undefined);
-    await this.#urls.want(wanted);
+    // 256 px: what stands in for the picture while it loads.
+    await Promise.all([this.#window.show(near, [], 3), this.#urls.want(wanted)]);
   }
 
   step(by: number): Promise<void> {
