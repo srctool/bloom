@@ -9,7 +9,7 @@
 import "@lit-labs/virtualizer";
 
 import type { VisibilityChangedEvent } from "@lit-labs/virtualizer/events.js";
-import type { Filter, FilterEvent, Item } from "@srctool/bloom-protocol";
+import type { FilterEvent, Item } from "@srctool/bloom-protocol";
 import {
   columnsFor,
   type Direction,
@@ -26,13 +26,19 @@ import {
   TILE_SIZES,
   tileEdge,
 } from "@srctool/bloom-shared";
+import {
+  CAROUSEL_ICON,
+  GRID_ICON,
+  SEARCH_ICON,
+  SIDEBAR,
+  toolbarStyles,
+} from "@srctool/bloom-shared/toolbar";
 import { css, html, LitElement, nothing, type PropertyValues, svg } from "lit";
+import { ref } from "lit/directives/ref.js";
 
 /** As in Apple Photos' All Photos: tiles nearly touch and run to the edges. */
 const GAP = 2;
 const PADDING = 0;
-/** Toolbar padding; the grid itself has none. */
-const BAR = 12;
 /** Wheel distance of a trackpad pinch that makes one size step. */
 const PINCH_STEP = 40;
 /** Rows beyond the screen, on each side, whose thumbnails are asked for early. */
@@ -75,12 +81,6 @@ function formatSize(bytes: number): string {
   return `${(bytes / 1000 ** unit).toFixed(unit ? 1 : 0)} ${units[unit]}`;
 }
 
-/** The folder tree's toggle. */
-const SIDEBAR = svg`<svg viewBox="0 0 16 16" aria-hidden="true">
-  <rect x="1.5" y="2.5" width="13" height="11" rx="2" fill="none" stroke="currentColor" />
-  <path d="M6 2.5v11" fill="none" stroke="currentColor" />
-</svg>`;
-
 export class BloomGallery extends LitElement {
   static override properties = {
     treeOpen: { type: Boolean },
@@ -88,13 +88,16 @@ export class BloomGallery extends LitElement {
     root: { attribute: false },
     scope: { attribute: false },
     query: { state: true },
+    searching: { state: true },
     size: { type: Number },
     selected: { state: true },
     columns: { state: true },
     edge: { state: true },
   };
 
-  static override styles = css`
+  static override styles = [
+    toolbarStyles,
+    css`
     :host {
       display: flex;
       flex-direction: column;
@@ -102,78 +105,20 @@ export class BloomGallery extends LitElement {
       font-family: var(--camo-type-body-medium-family, system-ui, sans-serif);
       font-size: var(--camo-type-body-medium-size, 13px);
     }
-    header {
-      display: flex;
-      justify-content: space-between;
-      gap: 1rem;
-      padding: 8px ${BAR}px;
-      flex-wrap: wrap;
-    }
-    button,
-    select,
-    input[type="search"] {
-      border: 1px solid var(--camo-color-outline-variant, ButtonBorder);
-      border-radius: var(--camo-shape-small, 6px);
-      background: var(--camo-color-surface-container, ButtonFace);
-      color: var(--camo-color-on-surface, ButtonText);
-      font: inherit;
-    }
-    button,
-    select {
-      cursor: pointer;
-    }
-    button:disabled {
-      opacity: 0.4;
-      cursor: default;
-    }
-    input {
-      accent-color: var(--camo-color-primary, AccentColor);
-    }
     :focus-visible {
       outline: 2px solid var(--camo-color-primary, Highlight);
     }
-    .left {
-      display: flex;
-      align-items: center;
-      gap: 8px;
+    .status {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      color: var(--camo-color-on-surface-variant, GrayText);
     }
-    .tree {
-      display: grid;
-      place-items: center;
-      width: 28px;
-      height: 24px;
-      padding: 0;
-    }
-    .tree svg {
-      width: 16px;
-      height: 16px;
-    }
-    .tree[aria-expanded="true"] {
-      background: var(--camo-color-secondary-container, ButtonFace);
-      color: var(--camo-color-on-secondary-container, ButtonText);
-    }
-    .views {
-      display: flex;
-    }
-    .views button {
-      padding: 2px 12px;
-    }
-    .views button:first-child {
-      border-radius: 6px 0 0 6px;
-    }
-    .views button:last-child {
-      margin-left: -1px;
-      border-radius: 0 6px 6px 0;
-    }
-    .views button[aria-pressed="true"] {
-      background: var(--camo-color-primary, Highlight);
-      border-color: var(--camo-color-primary, Highlight);
-      color: var(--camo-color-on-primary, HighlightText);
-    }
-    .controls {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 12px;
+    input[type="range"] {
+      width: 90px;
+      accent-color: var(--camo-color-primary, AccentColor);
     }
     lit-virtualizer {
       flex: 1;
@@ -221,7 +166,8 @@ export class BloomGallery extends LitElement {
       background: var(--camo-color-inverse-surface, CanvasText);
       color: var(--camo-color-inverse-on-surface, Canvas);
     }
-  `;
+  `,
+  ];
 
   declare folder: FolderState | undefined;
   /** The project's name, where the path bar starts. */
@@ -229,6 +175,8 @@ export class BloomGallery extends LitElement {
   /** The folder being shown, if one was chosen. */
   declare scope: string | undefined;
   declare private query: FilterEvent;
+  /** Whether the search icon has opened into its field. */
+  declare private searching: boolean;
   declare size: number;
   /** Whether the folder tree is showing, docked or peeking. */
   declare treeOpen: boolean;
@@ -255,6 +203,7 @@ export class BloomGallery extends LitElement {
     this.root = "";
     this.scope = undefined;
     this.query = EVERYTHING;
+    this.searching = false;
     this.size = 3;
     this.edge = TILE_SIZES[2];
     this.selected = undefined;
@@ -532,62 +481,108 @@ export class BloomGallery extends LitElement {
     ></bloom-pathbar>`;
   }
 
+  /** One icon that opens into the name filter and goes back when it's empty (#69 A3). */
+  #search() {
+    if (!this.searching && !this.query.nameFilter) {
+      return html`<button
+        class="icon"
+        aria-label="Search"
+        title="Search by name"
+        @click=${() => {
+          this.searching = true;
+        }}
+      >
+        ${SEARCH_ICON}
+      </button>`;
+    }
+    return html`<div class="search">
+      <input
+        type="search"
+        aria-label="Filter by name"
+        placeholder="Filter by name"
+        .value=${this.query.nameFilter ?? ""}
+        ${ref((el) => el && this.searching && (el as HTMLElement).focus())}
+        @input=${(event: Event) => this.#typed((event.target as HTMLInputElement).value)}
+        @keydown=${(event: KeyboardEvent) => {
+          if (event.key !== "Escape") return;
+          event.stopPropagation();
+          this.#closeSearch();
+        }}
+        @blur=${(event: Event) => {
+          if (!(event.target as HTMLInputElement).value) this.#closeSearch();
+        }}
+      />
+    </div>`;
+  }
+
+  #closeSearch() {
+    this.searching = false;
+    if (this.query.nameFilter || this.#name) {
+      this.#name = "";
+      this.#filter({ nameFilter: "" });
+    }
+  }
+
   override render() {
-    return html`<header>
-        <div class="left">
-          <!-- Hovering or focusing peeks the tree, a click docks it; main.ts owns which (FR-6). -->
+    return html`<header class="bar">
+        <!-- Hovering or focusing peeks the tree, a click docks it; main.ts owns which (FR-6). -->
+        <button
+          class="icon"
+          aria-label="Folders"
+          aria-expanded=${String(this.treeOpen)}
+          aria-keyshortcuts="Meta+B Control+B"
+          title="Folders (⌘B or Ctrl+B)"
+          @pointerenter=${() => this.#tree("bloom-tree-enter")}
+          @pointerleave=${() => this.#tree("bloom-tree-leave")}
+          @focus=${() => this.#tree("bloom-tree-enter")}
+          @blur=${() => this.#tree("bloom-tree-leave")}
+          @click=${() => this.#tree("bloom-tree-click")}
+        >
+          ${SIDEBAR}
+        </button>
+        <div class="group" role="group" aria-label="View">
+          <button class="icon" aria-label="Grid" title="Grid" aria-pressed="true">${GRID_ICON}</button>
           <button
-            class="tree"
-            aria-label="Folders"
-            aria-expanded=${String(this.treeOpen)}
-            aria-keyshortcuts="Meta+B Control+B"
-            title="Folders (⌘B or Ctrl+B)"
-            @pointerenter=${() => this.#tree("bloom-tree-enter")}
-            @pointerleave=${() => this.#tree("bloom-tree-leave")}
-            @focus=${() => this.#tree("bloom-tree-enter")}
-            @blur=${() => this.#tree("bloom-tree-leave")}
-            @click=${() => this.#tree("bloom-tree-click")}
+            class="icon"
+            aria-label="Carousel"
+            title="Carousel"
+            aria-pressed="false"
+            @click=${() => this.#show()}
           >
-            ${SIDEBAR}
+            ${CAROUSEL_ICON}
           </button>
-          <div class="views" role="group" aria-label="View">
-            <button aria-pressed="true">Grid</button>
-            <button aria-pressed="false" @click=${() => this.#show()}>Carousel</button>
-          </div>
         </div>
-        <span role="status">${this.#status()}</span>
-        <div class="controls">
-          <label>
-            Show
-            <select
-              @change=${(event: Event) =>
-                this.#filter({ filter: (event.target as HTMLSelectElement).value as Filter })}
-            >
-              <option value="all">All</option>
-              <option value="images">Images</option>
-              <option value="videos">Videos</option>
-            </select>
-          </label>
-          <input
-            type="search"
-            aria-label="Filter by name"
-            placeholder="Filter by name"
-            @input=${(event: Event) => this.#typed((event.target as HTMLInputElement).value)}
-          />
-          <label>
-            Size
-            <input
-              type="range"
-              min="1"
-              max=${TILE_SIZES.length}
-              .value=${String(this.size)}
-              @input=${(event: Event) => {
-                this.size = Number((event.target as HTMLInputElement).value);
-                this.#changed();
-              }}
-            />
-          </label>
+        <span class="status" role="status">${this.#status()}</span>
+        <div class="group" role="group" aria-label="Show">
+          ${(
+            [
+              ["all", "All"],
+              ["images", "Images"],
+              ["videos", "Videos"],
+            ] as const
+          ).map(
+            ([value, label]) =>
+              html`<button
+                aria-pressed=${this.query.filter === value}
+                @click=${() => this.#filter({ filter: value })}
+              >
+                ${label}
+              </button>`,
+          )}
         </div>
+        ${this.#search()}
+        <input
+          type="range"
+          aria-label="Size"
+          title="Size"
+          min="1"
+          max=${TILE_SIZES.length}
+          .value=${String(this.size)}
+          @input=${(event: Event) => {
+            this.size = Number((event.target as HTMLInputElement).value);
+            this.#changed();
+          }}
+        />
       </header>
       <lit-virtualizer
         scroller

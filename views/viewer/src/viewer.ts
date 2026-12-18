@@ -24,10 +24,11 @@ import {
   type Zoom,
   zoomed,
 } from "@srctool/bloom-shared";
-import { css, html, LitElement, nothing, type PropertyValues, svg } from "lit";
+import { css, html, LitElement, nothing, type PropertyValues } from "lit";
 import { keyed } from "lit/directives/keyed.js";
 import { repeat } from "lit/directives/repeat.js";
 import "./pathbar.js";
+import { CAROUSEL_ICON, GRID_ICON, SIDEBAR, toolbarStyles } from "@srctool/bloom-shared/toolbar";
 
 /** Loading longer than this shows a spinner over the last image. */
 const SLOW_MS = 300;
@@ -49,12 +50,6 @@ interface Picture {
   width: number;
   height: number;
 }
-
-/** The folder tree's toggle. */
-const SIDEBAR = svg`<svg viewBox="0 0 16 16" aria-hidden="true">
-  <rect x="1.5" y="2.5" width="13" height="11" rx="2" fill="none" stroke="currentColor" />
-  <path d="M6 2.5v11" fill="none" stroke="currentColor" />
-</svg>`;
 
 export class BloomViewer extends LitElement {
   static override properties = {
@@ -78,7 +73,9 @@ export class BloomViewer extends LitElement {
     played: { state: true },
   };
 
-  static override styles = css`
+  static override styles = [
+    toolbarStyles,
+    css`
     :host {
       /* Over the grid's column only: a docked folder tree stays beside the carousel. */
       position: absolute;
@@ -117,45 +114,6 @@ export class BloomViewer extends LitElement {
     }
     :focus-visible {
       outline: 2px solid var(--camo-color-primary, Highlight);
-    }
-    .tree {
-      display: grid;
-      place-items: center;
-      width: 28px;
-      height: 24px;
-      padding: 0;
-    }
-    .tree svg {
-      width: 16px;
-      height: 16px;
-    }
-    .tree[aria-expanded="true"] {
-      background: var(--camo-color-secondary-container, ButtonFace);
-      color: var(--camo-color-on-secondary-container, ButtonText);
-    }
-    .views {
-      display: flex;
-    }
-    .views button {
-      padding: 2px 12px;
-    }
-    .views button:first-child {
-      border-radius: 6px 0 0 6px;
-    }
-    .views button:last-child {
-      margin-left: -1px;
-      border-radius: 0 6px 6px 0;
-    }
-    .views button[aria-pressed="true"] {
-      background: var(--camo-color-primary, Highlight);
-      border-color: var(--camo-color-primary, Highlight);
-      color: var(--camo-color-on-primary, HighlightText);
-    }
-    header {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      padding: 8px 12px;
     }
     .notice {
       flex: 1;
@@ -302,7 +260,8 @@ export class BloomViewer extends LitElement {
       overflow: hidden;
       clip-path: inset(50%);
     }
-  `;
+  `,
+  ];
 
   /** Whether the folder tree is showing, docked or peeking. */
   declare treeOpen: boolean;
@@ -503,6 +462,12 @@ export class BloomViewer extends LitElement {
     if (zoom) this.#zoomTo(zoom.scale * factor, anchor);
   }
 
+  /** A double click fits the picture to the window, as 0 does; the buttons for it are gone (#69 A6). */
+  #fit = (event: MouseEvent) => {
+    if ((event.target as Element).closest("button, video")) return;
+    this.view = undefined;
+  };
+
   #pan(dx: number, dy: number) {
     const zoom = this.#zoom;
     if (zoom && this.picture) this.view = panned(zoom, dx, dy, this.picture, this.#box);
@@ -637,13 +602,6 @@ export class BloomViewer extends LitElement {
     return nothing;
   }
 
-  #imageTools() {
-    return html`<button @click=${() => {
-      this.view = undefined;
-    }}>Fit</button>
-      <button @click=${() => this.#zoomTo(1)}>100%</button>`;
-  }
-
   #videoTools() {
     return html`<label>
         <input
@@ -686,10 +644,10 @@ export class BloomViewer extends LitElement {
   override render() {
     const name = this.item?.name ?? "";
     const place = `${this.position + 1} of ${this.total}`;
-    return html`<header>
+    return html`<header class="bar">
         <!-- The same toggle as the grid's; the gallery's view decides what it does (FR-6). -->
         <button
-          class="tree"
+          class="icon"
           aria-label="Folders"
           aria-expanded=${String(this.treeOpen)}
           aria-keyshortcuts="Meta+B Control+B"
@@ -702,14 +660,23 @@ export class BloomViewer extends LitElement {
         >
           ${SIDEBAR}
         </button>
-        <div class="views" role="group" aria-label="View">
-          <button aria-pressed="false" @click=${() => this.#emit("bloom-close")}>Grid</button>
-          <button aria-pressed="true">Carousel</button>
+        <div class="group" role="group" aria-label="View">
+          <button
+            class="icon"
+            aria-label="Grid"
+            title="Grid"
+            aria-pressed="false"
+            @click=${() => this.#emit("bloom-close")}
+          >
+            ${GRID_ICON}
+          </button>
+          <button class="icon" aria-label="Carousel" title="Carousel" aria-pressed="true">
+            ${CAROUSEL_ICON}
+          </button>
         </div>
         <span class="notice" role="status">${this.notice}</span>
-        ${this.item?.kind === "video" ? this.#videoTools() : this.#imageTools()}
+        ${this.item?.kind === "video" ? this.#videoTools() : nothing}
         <button aria-pressed=${this.showInfo} @click=${() => this.toggleInfo()}>Info</button>
-        <button @click=${() => this.#fullScreen()}>Full screen</button>
       </header>
       <div class="body">
       <div
@@ -719,6 +686,7 @@ export class BloomViewer extends LitElement {
           this.#emit("bloom-menu", { x: event.clientX, y: event.clientY });
         }}
         @wheel=${this.#wheel}
+        @dblclick=${this.#fit}
         @pointerdown=${this.#down}
         @pointermove=${this.#move}
         @pointerup=${() => {
