@@ -196,3 +196,4 @@ One line per state change; `Ruling:` lines record decisions taken while building
 - Ruling: while the tree peeks it lies under the toolbar, not over it, so the toggle stays reachable; the carousel no longer covers the whole view but only the grid's column, so a docked tree stays beside it — cost if wrong: none.
 - Ruling: the tree no longer talks to the grid through `bloom.jump` and `bloom.filter` events (both views are now one); `sendJump`, `onJump`, `onFilter` and `sendFilter` stay in `shared` unused — cost if wrong: delete them in a cleanup.
 
+- 2026-12-18 — M1-5: the carousel's toolbar has the same tree toggle as the grid's (peek on hover or focus, click docks), so the tree is reachable in the carousel without the shortcut; the peek opens under whichever toolbar is showing. Seen in the fake host (narrow pane, so a peek); not in a real Croft.

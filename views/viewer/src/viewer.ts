@@ -24,7 +24,7 @@ import {
   type Zoom,
   zoomed,
 } from "@srctool/bloom-shared";
-import { css, html, LitElement, nothing, type PropertyValues } from "lit";
+import { css, html, LitElement, nothing, type PropertyValues, svg } from "lit";
 import { keyed } from "lit/directives/keyed.js";
 import { repeat } from "lit/directives/repeat.js";
 import "./pathbar.js";
@@ -50,8 +50,15 @@ interface Picture {
   height: number;
 }
 
+/** The folder tree's toggle. */
+const SIDEBAR = svg`<svg viewBox="0 0 16 16" aria-hidden="true">
+  <rect x="1.5" y="2.5" width="13" height="11" rx="2" fill="none" stroke="currentColor" />
+  <path d="M6 2.5v11" fill="none" stroke="currentColor" />
+</svg>`;
+
 export class BloomViewer extends LitElement {
   static override properties = {
+    treeOpen: { type: Boolean },
     item: { attribute: false },
     root: { attribute: false },
     media: { attribute: false },
@@ -110,6 +117,21 @@ export class BloomViewer extends LitElement {
     }
     :focus-visible {
       outline: 2px solid var(--camo-color-primary, Highlight);
+    }
+    .tree {
+      display: grid;
+      place-items: center;
+      width: 28px;
+      height: 24px;
+      padding: 0;
+    }
+    .tree svg {
+      width: 16px;
+      height: 16px;
+    }
+    .tree[aria-expanded="true"] {
+      background: var(--camo-color-secondary-container, ButtonFace);
+      color: var(--camo-color-on-secondary-container, ButtonText);
     }
     .views {
       display: flex;
@@ -282,6 +304,8 @@ export class BloomViewer extends LitElement {
     }
   `;
 
+  /** Whether the folder tree is showing, docked or peeking. */
+  declare treeOpen: boolean;
   declare item: ViewerItem | undefined;
   /** The project's name, where the path bar starts. */
   declare root: string;
@@ -323,6 +347,7 @@ export class BloomViewer extends LitElement {
 
   constructor() {
     super();
+    this.treeOpen = false;
     this.item = undefined;
     this.root = "";
     this.media = undefined;
@@ -662,6 +687,21 @@ export class BloomViewer extends LitElement {
     const name = this.item?.name ?? "";
     const place = `${this.position + 1} of ${this.total}`;
     return html`<header>
+        <!-- The same toggle as the grid's; the gallery's view decides what it does (FR-6). -->
+        <button
+          class="tree"
+          aria-label="Folders"
+          aria-expanded=${String(this.treeOpen)}
+          aria-keyshortcuts="Meta+B Control+B"
+          title="Folders (⌘B or Ctrl+B)"
+          @pointerenter=${() => this.#emit("bloom-tree-enter")}
+          @pointerleave=${() => this.#emit("bloom-tree-leave")}
+          @focus=${() => this.#emit("bloom-tree-enter")}
+          @blur=${() => this.#emit("bloom-tree-leave")}
+          @click=${() => this.#emit("bloom-tree-click")}
+        >
+          ${SIDEBAR}
+        </button>
         <div class="views" role="group" aria-label="View">
           <button aria-pressed="false" @click=${() => this.#emit("bloom-close")}>Grid</button>
           <button aria-pressed="true">Carousel</button>

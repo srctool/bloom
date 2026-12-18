@@ -98,9 +98,12 @@ const dock = new TreeDock(
     side.classList.toggle("peek", !dock.takesSpace);
     divider.hidden = !dock.takesSpace;
     gallery.treeOpen = dock.visible;
+    viewer.treeOpen = dock.visible;
     if (dock.peeking) {
-      // Under the toolbar, so the toggle stays reachable while the tree is open.
-      const toggle = gallery.shadowRoot?.querySelector(".tree")?.getBoundingClientRect();
+      // Under the toolbar, so the toggle stays reachable while the tree is open; the carousel
+      // has its own toggle in its own toolbar.
+      const bar = viewer.hidden ? gallery : viewer;
+      const toggle = bar.shadowRoot?.querySelector(".tree")?.getBoundingClientRect();
       if (toggle) side.style.setProperty("--peek-top", `${Math.round(toggle.bottom) + 4}px`);
     }
   },
@@ -122,6 +125,7 @@ for (const [event, run] of [
   ["bloom-tree-click", () => dock.click()],
 ] as const) {
   gallery.addEventListener(event, run);
+  viewer.addEventListener(event, run);
 }
 side.addEventListener("pointerenter", () => dock.enter());
 side.addEventListener("pointerleave", () => dock.leave());
