@@ -29,7 +29,7 @@ status: seedling
 | FR-3 | gallery | Files in natural name order (`img2` before `img10`), case-insensitive, with ties broken by exact name. |
 | FR-4 | gallery | Grid of thumbnails with a size slider (5 steps); video tiles show a play badge and length. |
 | FR-5 | gallery | Collapse and expand sections; remembered per project. |
-| FR-6 | gallery | Side list of folders with counts; click jumps to the section. |
+| FR-6 | gallery | Folder tree with counts, drawn by Bloom. Picking a folder filters the grid to it. It takes no space while undocked and peeks as an overlay; see 04 - UI Specification › Folder tree. |
 | FR-7 | gallery | Filter: All, Images, Videos; filter by name. |
 | FR-8 | viewer | Carousel: fit to window, filmstrip, previous and next across folders in grid order; full screen; zoom (fit, 100%, pinch, ⌘+/⌘−) and pan. |
 | FR-9 | video | Play, pause, scrub, volume, loop, speed. Without the `formats` part, a format the webview can't play shows its first frame if possible and **Open in default app**. |
