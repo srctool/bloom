@@ -35,7 +35,7 @@ Bloom has no fixed Croft milestone: it joins whenever it's ready after L2 (Croft
 | M1-2 | Sections in path order | FR-2 |
 | M1-3 | Thumbnail streams with the priority queue | FR-4, NFR-1 |
 | M1-4 | Virtualized grid with headers and size slider | FR-4, FR-5 |
-| M1-5 | Folders list and jump | FR-6 |
+| M1-5 | Folder tree with counts: peek, dock, filter | FR-6 |
 | M1-6 | Filters | FR-7 |
 | M1-7 | Carousel, filmstrip, zoom, full screen | FR-8 |
 | M1-8 | Video player and unsupported handling | FR-9 |

@@ -11,7 +11,7 @@ status: seedling
 ```mermaid
 flowchart LR
     subgraph VIEWS["views"]
-        FOL["folders (side)"]
+        FOL["folder tree (side when docked, overlay when peeking)"]
         GAL["gallery (main): virtualized grid"]
         VW["viewer (main): carousel, video"]
     end
