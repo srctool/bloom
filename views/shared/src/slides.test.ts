@@ -36,7 +36,7 @@ test("NFR-4 the neighbours' addresses are fetched and their images preloaded", a
   });
   const urls = new MediaUrls(
     sidecar,
-    (url) => preloaded.push(url),
+    (_id, url) => preloaded.push(url),
     () => {},
   );
   await urls.want([item("b"), item("c", "video"), item("a")]);

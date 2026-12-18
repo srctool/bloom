@@ -69,6 +69,7 @@ export { fakeSidecar, type Host, hostSidecar, type Sidecar } from "./sidecar.js"
 export { around, KEEP_URLS, type Media, MediaUrls } from "./slides.js";
 export { inView, type Range, scrollFor } from "./strip.js";
 export { applyTheme, followTheme, schemeOf } from "./theme.js";
+export { KEEP_THUMBS, ThumbCache } from "./thumbcache.js";
 export {
   type Show,
   THUMBS_TOPIC,
@@ -77,5 +78,5 @@ export {
   thumbLoader,
 } from "./thumbs.js";
 export { type FolderNode, folderTree } from "./tree.js";
-export { GridWindow, KEEP_THUMBS } from "./window.js";
+export { GridWindow } from "./window.js";
 export { fitted, MAX_SCALE, panned, type Size, type Zoom, zoomed } from "./zoom.js";
