@@ -27,6 +27,10 @@ export const GRID_ICON = icon(
 export const CAROUSEL_ICON = icon(
   svg`<rect x="1.5" y="2" width="13" height="8" rx="1.5" /><path d="M2 13h2.5M6.75 13h2.5M11.5 13H14" />`,
 );
+/** Info: a circled i. */
+export const INFO_ICON = icon(
+  svg`<circle cx="8" cy="8" r="6" /><path d="M8 7.5v3.5" /><circle cx="8" cy="5" r="0.5" fill="currentColor" />`,
+);
 /** Search. */
 export const SEARCH_ICON = icon(svg`<circle cx="7" cy="7" r="4.5" /><path d="M10.5 10.5 14 14" />`);
 
@@ -84,6 +88,21 @@ export const toolbarStyles = css`
   .bar .icon[aria-pressed="true"] {
     background: var(--camo-color-secondary-container, ButtonFace);
     color: var(--camo-color-on-secondary-container, ButtonText);
+  }
+  /*
+   * While a drawer is only peeking, its toggle reads as a tab: it grows down over the bar's edge,
+   * loses its bottom border and takes the drawer's colour, so button and drawer look like one
+   * piece, like a folder tab (#69 A8).
+   */
+  .bar .icon.tab {
+    align-self: flex-end;
+    height: ${BAR_HEIGHT - 4}px;
+    margin-bottom: -1px;
+    border-bottom-color: transparent;
+    border-radius: 6px 6px 0 0;
+    background: var(--camo-color-surface-container-low, Canvas);
+    position: relative;
+    z-index: 4;
   }
   /* Buttons joined into one control, for the view switch and the "Show" choices. */
   .bar .group {

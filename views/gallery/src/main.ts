@@ -14,9 +14,12 @@ import {
   followTheme,
   GridWindow,
   hostSidecar,
+  INFO_WIDTH,
   ItemInfo,
+  isInfoShortcut,
   isTreeShortcut,
   NARROW_PX,
+  type Played,
   type Range,
   rename,
   restoredTree,
@@ -45,41 +48,32 @@ document.body.style.margin = "0";
 document.body.style.background = "var(--camo-color-surface, Canvas)";
 document.body.style.color = "var(--camo-color-on-surface, CanvasText)";
 
-// The folder tree (FR-6) is drawn here, beside the grid, because a peek has to lie over the grid
-// and a view can't draw outside its own frame. Docked it takes a column; peeking it floats.
+// The folder tree (FR-6) on the left and the info panel (FR-10) on the right are drawn here,
+// beside the grid, because a peek has to lie over the grid and a view can't draw outside its own
+// frame. Docked a drawer takes a column; peeking it floats, joined to its toggle like a tab.
 const style = document.createElement("style");
 style.textContent = `
   .frame { position: relative; display: flex; height: 100vh; overflow: hidden; }
   .main { position: relative; flex: 1; min-width: 0; }
-  .side { flex: none; width: var(--tree-width); min-width: 0; background: var(--camo-color-surface-container-low, Canvas); }
+  .side { flex: none; width: var(--width); min-width: 0; background: var(--camo-color-surface-container-low, Canvas); }
   .side[hidden], .divider[hidden] { display: none; }
-  .side.peek { position: absolute; z-index: 3; top: var(--peek-top, 40px); bottom: 8px; left: 8px;
-    border: 1px solid var(--camo-color-outline-variant, ButtonBorder); border-radius: 10px;
+  .side.peek { position: absolute; z-index: 3; top: var(--peek-top, 38px); bottom: 8px;
+    border: 1px solid var(--camo-color-outline-variant, ButtonBorder); border-top: 0;
     box-shadow: 0 6px 24px rgb(0 0 0 / 0.28); overflow: hidden; }
-  .divider { flex: none; width: 5px; margin: 0 -2px; z-index: 2; cursor: col-resize; touch-action: none; }
+  .side.left.peek { left: var(--peek-x, 0px); border-radius: 0 0 10px 10px; }
+  .side.right.peek { right: var(--peek-x, 0px); border-radius: 0 0 10px 10px; }
+  .side.right { border-left: 1px solid var(--camo-color-outline-variant, ButtonBorder); }
+  .side.right.peek { border-left: 1px solid var(--camo-color-outline-variant, ButtonBorder); }
+  .divider { flex: none; width: 5px; z-index: 2; touch-action: none; cursor: col-resize; }
+  .divider.left { margin: 0 -2px 0 -2px; }
+  .divider.right { margin: 0 -2px 0 -2px; }
   .divider:hover, .divider.dragging, .divider:focus-visible { background: var(--camo-color-primary, Highlight); opacity: 0.5; outline: none; }
 `;
 document.head.append(style);
 const frame = document.createElement("div");
 frame.className = "frame";
-const side = document.createElement("aside");
-side.className = "side";
-side.hidden = true;
-const tree: BloomFolders = document.createElement("bloom-folders");
-side.append(tree);
-const divider = document.createElement("div");
-divider.className = "divider";
-divider.hidden = true;
-divider.tabIndex = 0;
-divider.setAttribute("role", "separator");
-divider.setAttribute("aria-orientation", "vertical");
-divider.setAttribute("aria-label", "Folder tree width");
-divider.setAttribute("aria-valuemin", String(TREE_WIDTH.min));
-divider.setAttribute("aria-valuemax", String(TREE_WIDTH.max));
 const main = document.createElement("div");
 main.className = "main";
-frame.append(side, divider, main);
-document.body.append(frame);
 const gallery = document.createElement("bloom-gallery");
 main.append(gallery);
 // The carousel lies over the grid, which keeps its place underneath (AC-3).
@@ -90,95 +84,185 @@ const menu = document.createElement("bloom-menu");
 menu.hidden = true;
 document.body.append(menu);
 
-let treeWidth: number = TREE_WIDTH.start;
-const dock = new TreeDock(
-  { set: (run, ms) => setTimeout(run, ms), clear: (handle) => clearTimeout(handle as number) },
-  () => {
-    side.hidden = !dock.visible;
-    side.classList.toggle("peek", !dock.takesSpace);
-    divider.hidden = !dock.takesSpace;
-    gallery.treeOpen = dock.visible;
-    viewer.treeOpen = dock.visible;
-    if (dock.peeking) {
-      // Under the toolbar, so the toggle stays reachable while the tree is open; the carousel
-      // has its own toggle in its own toolbar.
-      const bar = viewer.hidden ? gallery : viewer;
-      const toggle = bar.shadowRoot?.querySelector(".tree")?.getBoundingClientRect();
-      if (toggle) side.style.setProperty("--peek-top", `${Math.round(toggle.bottom) + 4}px`);
-    }
-  },
-);
-const setWidth = (width: number) => {
-  treeWidth = clampWidth(width);
-  frame.style.setProperty("--tree-width", `${treeWidth}px`);
-  divider.setAttribute("aria-valuenow", String(treeWidth));
-};
-setWidth(treeWidth);
-// The window's own width stands in for the host's side panel, which a view can't measure yet.
-const narrow = matchMedia(`(max-width: ${NARROW_PX - 1}px)`);
-dock.setNarrow(narrow.matches);
-narrow.addEventListener("change", () => dock.setNarrow(narrow.matches));
+const tree: BloomFolders = document.createElement("bloom-folders");
+const infoPanel = document.createElement("bloom-info");
 
-for (const [event, run] of [
-  ["bloom-tree-enter", () => dock.enter()],
-  ["bloom-tree-leave", () => dock.leave()],
-  ["bloom-tree-click", () => dock.click()],
-] as const) {
-  gallery.addEventListener(event, run);
-  viewer.addEventListener(event, run);
+/** The bar showing now: the carousel's while it's open, else the grid's. */
+const bar = () => (viewer.hidden ? gallery : viewer);
+
+interface Drawer {
+  side: HTMLElement;
+  divider: HTMLElement;
+  dock: TreeDock;
+  width: number;
+  setWidth(width: number): void;
+  /** Follows the window's width: below `NARROW_PX` the drawer only peeks. */
+  watchNarrow(): void;
 }
-side.addEventListener("pointerenter", () => dock.enter());
-side.addEventListener("pointerleave", () => dock.leave());
-side.addEventListener("focusin", () => dock.enter());
-side.addEventListener("focusout", () => dock.leave());
-// In the capture phase, so the shortcut and Esc work wherever focus is, the carousel included.
+
+/** A drawer beside the main view: the same rules for the tree and for the info panel (#69 A7). */
+function drawer(
+  edge: "left" | "right",
+  label: string,
+  content: HTMLElement,
+  toggle: "tree" | "info",
+  start: number,
+  changed: () => void,
+): Drawer {
+  const side = document.createElement("aside");
+  side.className = `side ${edge}`;
+  side.hidden = true;
+  side.append(content);
+  const divider = document.createElement("div");
+  divider.className = `divider ${edge}`;
+  divider.hidden = true;
+  divider.tabIndex = 0;
+  divider.setAttribute("role", "separator");
+  divider.setAttribute("aria-orientation", "vertical");
+  divider.setAttribute("aria-label", `${label} width`);
+  divider.setAttribute("aria-valuemin", String(TREE_WIDTH.min));
+  divider.setAttribute("aria-valuemax", String(TREE_WIDTH.max));
+  const self: Drawer = {
+    side,
+    divider,
+    width: start,
+    setWidth(width) {
+      self.width = clampWidth(width);
+      side.style.setProperty("--width", `${self.width}px`);
+      divider.setAttribute("aria-valuenow", String(self.width));
+    },
+    watchNarrow() {
+      // The window's own width stands in for the host's side panel, which a view can't measure yet.
+      const narrow = matchMedia(`(max-width: ${NARROW_PX - 1}px)`);
+      self.dock.setNarrow(narrow.matches);
+      narrow.addEventListener("change", () => self.dock.setNarrow(narrow.matches));
+    },
+    dock: new TreeDock(
+      { set: (run, ms) => setTimeout(run, ms), clear: (handle) => clearTimeout(handle as number) },
+      () => {
+        side.hidden = !self.dock.visible;
+        side.classList.toggle("peek", !self.dock.takesSpace);
+        divider.hidden = !self.dock.takesSpace;
+        if (self.dock.peeking) {
+          // Flush under the toolbar and lined up with its toggle, which turns into a tab, so the
+          // two read as one piece (#69 A8).
+          const box = frame.getBoundingClientRect();
+          const header = bar().shadowRoot?.querySelector(".bar")?.getBoundingClientRect();
+          const button = bar()
+            .shadowRoot?.querySelector(`[data-toggle="${toggle}"]`)
+            ?.getBoundingClientRect();
+          if (header)
+            side.style.setProperty("--peek-top", `${Math.round(header.bottom - box.top)}px`);
+          if (button) {
+            const x = edge === "left" ? button.left - box.left : box.right - button.right;
+            side.style.setProperty("--peek-x", `${Math.max(0, Math.round(x))}px`);
+          }
+        }
+        changed();
+      },
+    ),
+  };
+  self.setWidth(start);
+  side.addEventListener("pointerenter", () => self.dock.enter());
+  side.addEventListener("pointerleave", () => self.dock.leave());
+  side.addEventListener("focusin", () => self.dock.enter());
+  side.addEventListener("focusout", () => self.dock.leave());
+  divider.addEventListener("pointerdown", (event) => {
+    divider.setPointerCapture(event.pointerId);
+    divider.classList.add("dragging");
+  });
+  divider.addEventListener("pointermove", (event) => {
+    if (!divider.hasPointerCapture(event.pointerId)) return;
+    const box = frame.getBoundingClientRect();
+    self.setWidth(edge === "left" ? event.clientX - box.left : box.right - event.clientX);
+  });
+  for (const done of ["pointerup", "pointercancel"]) {
+    divider.addEventListener(done, () => divider.classList.remove("dragging"));
+  }
+  divider.addEventListener("keydown", (event) => {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    event.preventDefault();
+    // Arrows move the edge the way they point; a right drawer grows as its edge goes left.
+    const sign = (event.key === "ArrowRight" ? 1 : -1) * (edge === "left" ? 1 : -1);
+    self.setWidth(self.width + sign * TREE_WIDTH.step);
+  });
+  return self;
+}
+
+// What the info panel shows: the carousel's item, else the grid's selected one. It's asked for
+// only while the panel is visible.
+let tell = () => {};
+const folders = drawer("left", "Folder tree", tree, "tree", TREE_WIDTH.start, () => {
+  gallery.treeOpen = folders.dock.visible;
+  viewer.treeOpen = folders.dock.visible;
+  gallery.treePeeking = viewer.treePeeking = folders.dock.peeking && !folders.dock.takesSpace;
+});
+const details = drawer("right", "Info panel", infoPanel, "info", INFO_WIDTH, () => {
+  gallery.infoVisible = details.dock.visible;
+  viewer.infoVisible = details.dock.visible;
+  gallery.infoPeeking = viewer.infoPeeking = details.dock.peeking && !details.dock.takesSpace;
+  tell();
+});
+frame.append(folders.side, folders.divider, main, details.divider, details.side);
+document.body.append(frame);
+folders.watchNarrow();
+details.watchNarrow();
+
+for (const [name, drawn] of [
+  ["tree", folders],
+  ["info", details],
+] as const) {
+  for (const [event, run] of [
+    [`bloom-${name}-enter`, () => drawn.dock.enter()],
+    [`bloom-${name}-leave`, () => drawn.dock.leave()],
+    [`bloom-${name}-click`, () => drawn.dock.click()],
+  ] as const) {
+    gallery.addEventListener(event, run);
+    viewer.addEventListener(event, run);
+  }
+}
+// In the capture phase, so the shortcuts and Esc work wherever focus is, the carousel included.
 document.addEventListener(
   "keydown",
   (event) => {
     if (isTreeShortcut(event)) {
       event.preventDefault();
       event.stopPropagation();
-      dock.click();
-    } else if (event.key === "Escape" && dock.escape()) {
+      folders.dock.click();
+    } else if (isInfoShortcut(event)) {
+      event.preventDefault();
+      event.stopPropagation();
+      details.dock.click();
+    } else if (event.key === "Escape" && (folders.dock.escape() || details.dock.escape())) {
       event.preventDefault();
       event.stopPropagation();
     }
   },
   true,
 );
-divider.addEventListener("pointerdown", (event) => {
-  divider.setPointerCapture(event.pointerId);
-  divider.classList.add("dragging");
-});
-divider.addEventListener("pointermove", (event) => {
-  if (divider.hasPointerCapture(event.pointerId)) {
-    setWidth(event.clientX - frame.getBoundingClientRect().left);
-  }
-});
-for (const done of ["pointerup", "pointercancel"]) {
-  divider.addEventListener(done, () => divider.classList.remove("dragging"));
-}
-divider.addEventListener("keydown", (event) => {
-  const step = event.key === "ArrowLeft" ? -TREE_WIDTH.step : TREE_WIDTH.step;
-  if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-  event.preventDefault();
-  setWidth(treeWidth + step);
-});
 
 const croft = connectView();
 
-// Collapsed sections, the tile size, and the tree's docking and width are the view's state,
-// which the host keeps (FR-5, FR-6).
-let saved: (GridState & { tree?: { docked?: boolean; width?: number } }) | undefined;
+// The tile size and the docking and width of both drawers are the view's state, which the host
+// keeps (FR-4, FR-6, FR-10).
+type Drawn = { docked?: boolean; width?: number };
+let saved: (GridState & { tree?: Drawn; info?: Drawn }) | undefined;
 croft.handle("lifecycle.saveState", () => ({
-  state: { ...gallery.remembered, tree: { docked: dock.docked, width: treeWidth } },
+  state: {
+    ...gallery.remembered,
+    tree: { docked: folders.dock.docked, width: folders.width },
+    info: { docked: details.dock.docked, width: details.width },
+  },
 }));
 croft.handle("lifecycle.restoreState", (params) => {
   saved = (params as { state: typeof saved }).state;
   gallery.restore(saved);
   const tree = restoredTree(saved?.tree);
-  setWidth(tree.width);
-  dock.restore(tree.docked);
+  folders.setWidth(tree.width);
+  folders.dock.restore(tree.docked);
+  const panel = restoredTree({ width: INFO_WIDTH, ...saved?.info });
+  details.setWidth(panel.width);
+  details.dock.restore(panel.docked);
   return null;
 });
 
@@ -207,12 +291,21 @@ croft.ready.then(async ({ theme }) => {
     new Image().src = url;
   };
   const info = new ItemInfo(sidecar, () => {
-    viewer.info = info.value;
+    infoPanel.info = info.value;
   });
-  const tell = () => {
-    const id = viewer.infoOpen ? carousel.item?.id : undefined;
+  tell = () => {
+    const selected = gallery.selection;
+    const id = details.dock.visible
+      ? (carousel.item?.id ?? (selected === undefined ? undefined : grid.item(selected)?.id))
+      : undefined;
+    infoPanel.empty = id === undefined;
     info.show(id).catch(report);
   };
+  // The panel can be open before the sidecar is asked about anything.
+  gallery.addEventListener("bloom-select", () => tell());
+  viewer.addEventListener("bloom-played", (event) => {
+    infoPanel.played = (event as CustomEvent<Played | undefined>).detail;
+  });
   const carousel: Carousel = new Carousel(sidecar, thumbs, preload, () => {
     const open = carousel.position !== undefined;
     viewer.hidden = !open;
@@ -232,17 +325,10 @@ croft.ready.then(async ({ theme }) => {
     viewer.strip = carousel.strip();
     tell();
   });
-  viewer.addEventListener("bloom-info", tell);
   const leave = () => {
     const position = carousel.close();
     if (position !== undefined) gallery.reveal(position).catch(report);
   };
-  // ⌘I in the grid: the panel is beside the carousel (B5), so open the item there with it.
-  gallery.addEventListener("bloom-open-info", (event) => {
-    viewer.toggleInfo(true);
-    carousel.open((event as CustomEvent<number>).detail).catch(report);
-    viewer.updateComplete.then(() => viewer.focus());
-  });
   gallery.addEventListener("bloom-open", (event) => {
     carousel.open((event as CustomEvent<number>).detail).catch(report);
     viewer.updateComplete.then(() => viewer.focus());
@@ -347,7 +433,7 @@ croft.ready.then(async ({ theme }) => {
   };
   tree.addEventListener("bloom-jump", (event) => {
     // A peek goes away with the choice; a docked tree stays (FR-6).
-    dock.pick();
+    folders.dock.pick();
     choose((event as CustomEvent<JumpDetail>).detail.section);
   });
 

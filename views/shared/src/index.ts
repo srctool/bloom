@@ -7,6 +7,8 @@ export { Carousel, type StripEntry } from "./carousel.js";
 export { type Crumb, crumbs } from "./crumbs.js";
 export {
   clampWidth,
+  INFO_WIDTH,
+  isInfoShortcut,
   isTreeShortcut,
   NARROW_PX,
   PEEK_CLOSE_MS,
