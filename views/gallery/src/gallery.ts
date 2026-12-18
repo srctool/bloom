@@ -30,6 +30,7 @@ import {
 import {
   CAROUSEL_ICON,
   GRID_ICON,
+  INFO_ICON,
   SEARCH_ICON,
   SIDEBAR,
   toolbarStyles,
@@ -85,6 +86,9 @@ function formatSize(bytes: number): string {
 export class BloomGallery extends LitElement {
   static override properties = {
     treeOpen: { type: Boolean },
+    treePeeking: { type: Boolean },
+    infoVisible: { type: Boolean },
+    infoPeeking: { type: Boolean },
     folder: { attribute: false },
     root: { attribute: false },
     scope: { attribute: false },
@@ -228,6 +232,11 @@ export class BloomGallery extends LitElement {
   declare size: number;
   /** Whether the folder tree is showing, docked or peeking. */
   declare treeOpen: boolean;
+  /** Only peeking: the toggle then reads as a tab joined to the drawer (#69 A8). */
+  declare treePeeking: boolean;
+  /** The info panel is showing, docked or peeking. */
+  declare infoVisible: boolean;
+  declare infoPeeking: boolean;
   /** The tile edge that fills the row; set when the width or the size changes. */
   declare private edge: number;
   declare private selected: number | undefined;
@@ -249,6 +258,9 @@ export class BloomGallery extends LitElement {
   constructor() {
     super();
     this.treeOpen = false;
+    this.treePeeking = false;
+    this.infoVisible = false;
+    this.infoPeeking = false;
     this.folder = undefined;
     this.root = "";
     this.scope = undefined;
@@ -369,6 +381,8 @@ export class BloomGallery extends LitElement {
 
   override updated(changed: PropertyValues) {
     if (changed.has("size")) this.#measure();
+    // The info panel follows the selection.
+    if (changed.has("selected")) this.#tree("bloom-select");
     this.#report();
   }
 
@@ -440,8 +454,7 @@ export class BloomGallery extends LitElement {
     if (event.composedPath()[0] instanceof HTMLButtonElement) return;
     const direction = ARROWS[event.key];
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "i") {
-      if (this.selected === undefined) return;
-      this.dispatchEvent(new CustomEvent("bloom-open-info", { detail: this.selected }));
+      this.#tree("bloom-info-click");
     } else if ((event.metaKey || event.ctrlKey) && event.key === "Backspace") {
       if (this.selected === undefined) return;
       this.dispatchEvent(new CustomEvent("bloom-trash", { detail: this.selected }));
@@ -588,7 +601,8 @@ export class BloomGallery extends LitElement {
     return html`<header class="bar">
         <!-- Hovering or focusing peeks the tree, a click docks it; main.ts owns which (FR-6). -->
         <button
-          class="icon"
+          class=${this.treePeeking ? "icon tab" : "icon"}
+          data-toggle="tree"
           aria-label="Folders"
           aria-expanded=${String(this.treeOpen)}
           aria-keyshortcuts="Meta+B Control+B"
@@ -632,6 +646,21 @@ export class BloomGallery extends LitElement {
           )}
         </div>
         ${this.#search()}
+        <button
+          class=${this.infoPeeking ? "icon tab" : "icon"}
+          data-toggle="info"
+          aria-label="Info"
+          aria-expanded=${String(this.infoVisible)}
+          aria-keyshortcuts="Meta+I Control+I"
+          title="Info (⌘I or Ctrl+I)"
+          @pointerenter=${() => this.#tree("bloom-info-enter")}
+          @pointerleave=${() => this.#tree("bloom-info-leave")}
+          @focus=${() => this.#tree("bloom-info-enter")}
+          @blur=${() => this.#tree("bloom-info-leave")}
+          @click=${() => this.#tree("bloom-info-click")}
+        >
+          ${INFO_ICON}
+        </button>
         <input
           type="range"
           aria-label="Size"

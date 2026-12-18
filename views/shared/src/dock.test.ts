@@ -6,6 +6,8 @@ import { test } from "node:test";
 
 import {
   clampWidth,
+  INFO_WIDTH,
+  isInfoShortcut,
   isTreeShortcut,
   NARROW_PX,
   PEEK_CLOSE_MS,
@@ -193,4 +195,22 @@ test("FR-6 ⌘B and Ctrl+B are the shortcut; other combinations of B are not", (
   assert.equal(isTreeShortcut(key), false);
   assert.equal(isTreeShortcut({ ...key, metaKey: true, shiftKey: true }), false);
   assert.equal(isTreeShortcut({ ...key, metaKey: true, key: "i" }), false);
+});
+
+test("#69 A7 ⌘I and Ctrl+I toggle the info panel, with nothing added", () => {
+  const key = { key: "i", metaKey: false, ctrlKey: false, altKey: false, shiftKey: false };
+  assert.equal(isInfoShortcut({ ...key, metaKey: true }), true);
+  assert.equal(isInfoShortcut({ ...key, ctrlKey: true, key: "I" }), true);
+  assert.equal(isInfoShortcut(key), false);
+  assert.equal(isInfoShortcut({ ...key, metaKey: true, shiftKey: true }), false);
+  assert.equal(isInfoShortcut({ ...key, metaKey: true, key: "b" }), false);
+});
+
+test("#69 A7 the info panel starts wider than the tree and remembers its own width", () => {
+  assert.equal(INFO_WIDTH > TREE_WIDTH.start, true);
+  assert.deepEqual(restoredTree({ width: INFO_WIDTH }), { docked: false, width: INFO_WIDTH });
+  assert.deepEqual(restoredTree({ docked: true, width: 9999 }), {
+    docked: true,
+    width: TREE_WIDTH.max,
+  });
 });

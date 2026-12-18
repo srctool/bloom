@@ -15,6 +15,9 @@ export const NARROW_PX = 720;
 /** The docked width (px): where it starts, and what dragging may reach. */
 export const TREE_WIDTH = { start: 240, min: 160, max: 640, step: 16 } as const;
 
+/** The info panel's docked width (px) when none is remembered; its limits are the tree's. */
+export const INFO_WIDTH = 280;
+
 export interface Timers {
   set(run: () => void, ms: number): unknown;
   clear(handle: unknown): void;
@@ -166,6 +169,22 @@ export function isTreeShortcut(event: {
 }): boolean {
   return (
     event.key.toLowerCase() === "b" &&
+    (event.metaKey || event.ctrlKey) &&
+    !event.altKey &&
+    !event.shiftKey
+  );
+}
+
+/** ⌘I, or Ctrl+I off the Mac: does what a click on the Info toggle does (#69 A7). */
+export function isInfoShortcut(event: {
+  key: string;
+  metaKey: boolean;
+  ctrlKey: boolean;
+  altKey: boolean;
+  shiftKey: boolean;
+}): boolean {
+  return (
+    event.key.toLowerCase() === "i" &&
     (event.metaKey || event.ctrlKey) &&
     !event.altKey &&
     !event.shiftKey

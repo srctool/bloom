@@ -9,8 +9,6 @@
 import {
   cannotShow,
   fitted,
-  type Info,
-  infoRows,
   inView,
   keptByControl,
   type Media,
@@ -27,8 +25,15 @@ import {
 import { css, html, LitElement, nothing, type PropertyValues } from "lit";
 import { keyed } from "lit/directives/keyed.js";
 import { repeat } from "lit/directives/repeat.js";
+import "./info.js";
 import "./pathbar.js";
-import { CAROUSEL_ICON, GRID_ICON, SIDEBAR, toolbarStyles } from "@srctool/bloom-shared/toolbar";
+import {
+  CAROUSEL_ICON,
+  GRID_ICON,
+  INFO_ICON,
+  SIDEBAR,
+  toolbarStyles,
+} from "@srctool/bloom-shared/toolbar";
 
 /** Loading longer than this shows a spinner over the last image. */
 const SLOW_MS = 300;
@@ -54,6 +59,9 @@ interface Picture {
 export class BloomViewer extends LitElement {
   static override properties = {
     treeOpen: { type: Boolean },
+    treePeeking: { type: Boolean },
+    infoVisible: { type: Boolean },
+    infoPeeking: { type: Boolean },
     item: { attribute: false },
     root: { attribute: false },
     media: { attribute: false },
@@ -68,8 +76,6 @@ export class BloomViewer extends LitElement {
     notice: { state: true },
     loop: { state: true },
     speed: { state: true },
-    info: { attribute: false },
-    showInfo: { state: true },
     played: { state: true },
   };
 
@@ -122,25 +128,6 @@ export class BloomViewer extends LitElement {
       display: flex;
       flex: 1;
       min-height: 0;
-    }
-    aside {
-      width: 260px;
-      max-width: 40%;
-      overflow: auto;
-      padding: 8px 12px;
-      border-left: 1px solid var(--camo-color-outline-variant, ButtonBorder);
-    }
-    aside h2 {
-      margin: 0 0 8px;
-      font-size: 13px;
-    }
-    aside dt {
-      color: var(--camo-color-on-surface-variant, GrayText);
-    }
-    aside dd {
-      margin: 0 0 8px;
-      overflow-wrap: anywhere;
-      user-select: text;
     }
     .stage {
       position: relative;
@@ -265,6 +252,11 @@ export class BloomViewer extends LitElement {
 
   /** Whether the folder tree is showing, docked or peeking. */
   declare treeOpen: boolean;
+  /** The tree is open as a peek only: its toggle then reads as a tab joined to it. */
+  declare treePeeking: boolean;
+  /** The info panel is showing, docked or peeking. */
+  declare infoVisible: boolean;
+  declare infoPeeking: boolean;
   declare item: ViewerItem | undefined;
   /** The project's name, where the path bar starts. */
   declare root: string;
@@ -283,8 +275,6 @@ export class BloomViewer extends LitElement {
   /** Loop and speed stay as chosen from one video to the next. */
   declare private loop: boolean;
   declare private speed: number;
-  declare info: Info | undefined;
-  declare private showInfo: boolean;
   /** The video on screen, once the player knows its size and length. */
   declare private played: (Played & { url: string }) | undefined;
 
@@ -307,6 +297,9 @@ export class BloomViewer extends LitElement {
   constructor() {
     super();
     this.treeOpen = false;
+    this.treePeeking = false;
+    this.infoVisible = false;
+    this.infoPeeking = false;
     this.item = undefined;
     this.root = "";
     this.media = undefined;
@@ -321,8 +314,6 @@ export class BloomViewer extends LitElement {
     this.notice = "";
     this.loop = false;
     this.speed = 1;
-    this.info = undefined;
-    this.showInfo = false;
     this.played = undefined;
     this.addEventListener("keydown", (event) => this.#keydown(event));
   }
@@ -341,6 +332,11 @@ export class BloomViewer extends LitElement {
 
   override updated(changed: PropertyValues) {
     if (changed.has("position") || changed.has("total")) this.#follow();
+    if (changed.has("played") || changed.has("item") || changed.has("media")) {
+      // The panel lives outside this view: tell it what the player measured for this file.
+      const played = this.played && this.played.url === this.#url ? this.played : undefined;
+      this.#emit("bloom-played", played);
+    }
   }
 
   /** Keeps the shown item in view in the strip; scrolling by hand leaves it where it is. */
@@ -438,16 +434,6 @@ export class BloomViewer extends LitElement {
     this.dispatchEvent(new CustomEvent(name, { detail }));
   }
 
-  /** Whether the info panel is open: only then is there anything to read about the file. */
-  get infoOpen(): boolean {
-    return this.showInfo;
-  }
-
-  toggleInfo(open = !this.showInfo) {
-    this.showInfo = open;
-    this.#emit("bloom-info");
-  }
-
   get #zoom(): Zoom | undefined {
     return this.picture && (this.view ?? fitted(this.picture, this.#box));
   }
@@ -488,7 +474,7 @@ export class BloomViewer extends LitElement {
     const command = event.metaKey || event.ctrlKey;
     if (!command && keptByControl(event.key, target.tagName)) return;
     const video = this.#video;
-    if (command && event.key.toLowerCase() === "i") this.toggleInfo();
+    if (command && event.key.toLowerCase() === "i") this.#emit("bloom-info-click");
     else if (command && event.key === "Backspace") this.#emit("bloom-trash");
     else if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
       const box = this.getBoundingClientRect();
@@ -628,26 +614,14 @@ export class BloomViewer extends LitElement {
       </label>`;
   }
 
-  #panel() {
-    const { info } = this;
-    const played = this.played && this.played.url === this.#url ? this.played : undefined;
-    let content = html`<p>Reading…</p>`;
-    if (info && "error" in info) content = html`<p>Couldn't read this file's information.</p>`;
-    else if (info) {
-      content = html`<dl>
-        ${infoRows(info, played).map(([label, value]) => html`<dt>${label}</dt><dd>${value}</dd>`)}
-      </dl>`;
-    }
-    return html`<aside aria-label="Info"><h2>Info</h2>${content}</aside>`;
-  }
-
   override render() {
     const name = this.item?.name ?? "";
     const place = `${this.position + 1} of ${this.total}`;
     return html`<header class="bar">
         <!-- The same toggle as the grid's; the gallery's view decides what it does (FR-6). -->
         <button
-          class="icon"
+          class=${this.treePeeking ? "icon tab" : "icon"}
+          data-toggle="tree"
           aria-label="Folders"
           aria-expanded=${String(this.treeOpen)}
           aria-keyshortcuts="Meta+B Control+B"
@@ -676,7 +650,21 @@ export class BloomViewer extends LitElement {
         </div>
         <span class="notice" role="status">${this.notice}</span>
         ${this.item?.kind === "video" ? this.#videoTools() : nothing}
-        <button aria-pressed=${this.showInfo} @click=${() => this.toggleInfo()}>Info</button>
+        <button
+          class=${this.infoPeeking ? "icon tab" : "icon"}
+          data-toggle="info"
+          aria-label="Info"
+          aria-expanded=${String(this.infoVisible)}
+          aria-keyshortcuts="Meta+I Control+I"
+          title="Info (⌘I or Ctrl+I)"
+          @pointerenter=${() => this.#emit("bloom-info-enter")}
+          @pointerleave=${() => this.#emit("bloom-info-leave")}
+          @focus=${() => this.#emit("bloom-info-enter")}
+          @blur=${() => this.#emit("bloom-info-leave")}
+          @click=${() => this.#emit("bloom-info-click")}
+        >
+          ${INFO_ICON}
+        </button>
       </header>
       <div class="body">
       <div
@@ -715,7 +703,6 @@ export class BloomViewer extends LitElement {
         >›</button>
         </div>
       </div>
-      ${this.showInfo ? this.#panel() : nothing}
       </div>
       <div
         class="strip"
