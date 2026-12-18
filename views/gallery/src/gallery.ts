@@ -168,8 +168,6 @@ export class BloomGallery extends LitElement {
   #reported = "";
   #indexId: string | undefined;
   #typing: ReturnType<typeof setTimeout> | undefined;
-  /** To be revealed once the view has a size again: a layout can hide it. */
-  #unrevealed: number | undefined;
   /** Typed but not yet applied. */
   #name: string | undefined;
   #resize = new ResizeObserver(() => this.#measure());
@@ -204,11 +202,7 @@ export class BloomGallery extends LitElement {
     this.#measure();
   }
 
-  /** The filter that's applied, which the carousel reads through too. */
-  get filter(): FilterEvent {
-    return this.query;
-  }
-
+  /** New items or thumbnails arrived. */
   /** The position of the selected tile. */
   get selection(): number | undefined {
     return this.selected;
@@ -220,7 +214,6 @@ export class BloomGallery extends LitElement {
     this.refresh();
   }
 
-  /** New items or thumbnails arrived. */
   refresh() {
     this.requestUpdate();
     this.renderRoot.querySelector("lit-virtualizer")?.requestUpdate();
@@ -235,11 +228,6 @@ export class BloomGallery extends LitElement {
   #measure() {
     const tile = TILE_SIZES[this.size - 1] ?? TILE_SIZES[2];
     this.columns = columnsFor(this.clientWidth - 2 * PADDING, tile, GAP);
-    const waiting = this.#unrevealed;
-    if (waiting !== undefined && this.clientWidth > 0) {
-      this.#unrevealed = undefined;
-      this.reveal(waiting).catch((error: unknown) => console.error(error));
-    }
   }
 
   override willUpdate() {
@@ -281,10 +269,6 @@ export class BloomGallery extends LitElement {
   async reveal(position: number) {
     const folder = this.folder;
     if (!folder || folder.kind === "failed") return;
-    if (this.clientWidth === 0) {
-      this.#unrevealed = position;
-      return;
-    }
     const section = sectionOf(folder.sections, position);
     if (section !== undefined && this.collapsed.has(section)) this.#toggle(section);
     this.selected = position;

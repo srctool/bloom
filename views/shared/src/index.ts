@@ -3,7 +3,6 @@
 
 export { connectView, type ViewClient } from "@srctool/sprout";
 /** What Bloom's views share: the connection to Croft and the way to the sidecar. */
-export { Arrival } from "./arrival.js";
 export { Carousel, type StripEntry } from "./carousel.js";
 export { type EventHost, subscribe } from "./events.js";
 export {
@@ -53,12 +52,4 @@ export {
   thumbLoader,
 } from "./thumbs.js";
 export { GridWindow, KEEP_THUMBS } from "./window.js";
-export {
-  CAROUSEL_LAYOUT,
-  GRID_LAYOUT,
-  type LayoutHost,
-  onLayout,
-  type Place,
-  showLayout,
-} from "./workbench.js";
 export { fitted, MAX_SCALE, panned, type Size, type Zoom, zoomed } from "./zoom.js";
