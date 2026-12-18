@@ -5,6 +5,17 @@ export { connectView, type ViewClient } from "@srctool/sprout";
 /** What Bloom's views share: the connection to Croft and the way to the sidecar. */
 export { Carousel, type StripEntry } from "./carousel.js";
 export { type Crumb, crumbs } from "./crumbs.js";
+export {
+  clampWidth,
+  isTreeShortcut,
+  NARROW_PX,
+  PEEK_CLOSE_MS,
+  PEEK_OPEN_MS,
+  restoredTree,
+  TREE_WIDTH,
+  TreeDock,
+  type TreeState,
+} from "./dock.js";
 export { type EventHost, subscribe } from "./events.js";
 export {
   copyPath,

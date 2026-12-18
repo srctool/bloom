@@ -73,7 +73,8 @@ export class BloomViewer extends LitElement {
 
   static override styles = css`
     :host {
-      position: fixed;
+      /* Over the grid's column only: a docked folder tree stays beside the carousel. */
+      position: absolute;
       inset: 0;
       z-index: 1;
       display: flex;
