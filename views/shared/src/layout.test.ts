@@ -4,7 +4,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { columnsFor, layout, move, positionsIn, rowOf, TILE_SIZES } from "./layout.js";
+import {
+  columnsFor,
+  flatLayout,
+  layout,
+  move,
+  positionsIn,
+  rowOf,
+  stepSize,
+  TILE_SIZES,
+  tileEdge,
+} from "./layout.js";
 
 const SECTIONS = [
   { path: "", count: 5 },
@@ -75,4 +85,29 @@ test("FR-5 the selection skips collapsed sections", () => {
   assert.equal(move(rows, 5, "right"), 0, "a hidden selection starts over");
   assert.equal(rowOf(rows, 7), 5);
   assert.equal(rowOf(rows, 5), undefined);
+});
+
+test("FR-4 the flat grid is tile rows only, by position in the whole index", () => {
+  assert.deepEqual(flatLayout(7, 3), [
+    { kind: "tiles", from: 0, count: 3 },
+    { kind: "tiles", from: 3, count: 3 },
+    { kind: "tiles", from: 6, count: 1 },
+  ]);
+  assert.deepEqual(flatLayout(0, 3), []);
+  assert.equal(move(flatLayout(7, 3), 6, "up"), 3);
+  assert.equal(move(flatLayout(7, 3), 2, "right"), 3, "the end of a row goes on to the next");
+});
+
+test("FR-4 tiles fill the row exactly, with a 2 px gap", () => {
+  assert.equal(tileEdge(1000, 5, 2), 198);
+  assert.equal(5 * 198 + 4 * 2 <= 1000, true);
+  assert.equal(tileEdge(10, 0, 2), 10);
+  assert.equal(tileEdge(0, 3, 2) >= 1, true);
+});
+
+test("FR-4 pinching or ⌘+ and ⌘− step the size and stop at the ends", () => {
+  assert.equal(stepSize(3, "in"), 4);
+  assert.equal(stepSize(3, "out"), 2);
+  assert.equal(stepSize(TILE_SIZES.length, "in"), TILE_SIZES.length);
+  assert.equal(stepSize(1, "out"), 1);
 });

@@ -14,6 +14,30 @@ export type Row =
   | { kind: "header"; path: string; count: number; collapsed: boolean }
   | { kind: "tiles"; from: number; count: number };
 
+/**
+ * One flat grid with no sections (FR-4, as Apple Photos' All Photos): tile rows only, since the
+ * folder tree already picks the folder. `total` is the count of items in the whole index.
+ */
+export function flatLayout(total: number, columns: number): Row[] {
+  const rows: Row[] = [];
+  for (let from = 0; from < total; from += columns) {
+    rows.push({ kind: "tiles", from, count: Math.min(columns, total - from) });
+  }
+  return rows;
+}
+
+/** The tile edge that makes `columns` tiles and their gaps fill `width` exactly. */
+export function tileEdge(width: number, columns: number, gap: number): number {
+  const count = Math.max(1, columns);
+  return Math.max(1, Math.floor((width - gap * (count - 1)) / count));
+}
+
+/** The size step after pinching or pressing ⌘+ or ⌘−: zooming in makes bigger tiles. */
+export function stepSize(size: number, zoom: "in" | "out"): number {
+  const next = size + (zoom === "in" ? 1 : -1);
+  return Math.min(TILE_SIZES.length, Math.max(1, next));
+}
+
 export type Direction = "left" | "right" | "up" | "down";
 
 export function columnsFor(width: number, tile: number, gap: number): number {
