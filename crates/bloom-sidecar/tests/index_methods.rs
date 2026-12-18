@@ -10,6 +10,8 @@ mod common;
 
 use std::path::Path;
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use bloom_sidecar::Config;
 use common::{Host, ready};
 use croft_protocol::Response;
@@ -350,4 +352,115 @@ async fn fr10_info_says_what_is_known_about_a_file() {
     assert_eq!(code(host.execute("bloom.info", params).await), -32002);
     let unknown = host.execute("bloom.info", json!({ "id": "nope" })).await;
     assert_eq!(code(unknown), -32002);
+}
+
+#[tokio::test]
+async fn a_view_calls_a_method_by_name() {
+    let dir = project();
+    let mut host = ready(config(&dir)).await;
+    let opened = result(
+        "OpenResult",
+        host.request("bloom.open", Some(json!({ "root": "" })))
+            .await,
+    );
+    assert!(opened["indexId"].is_string());
+}
+
+#[tokio::test]
+async fn fr1_the_host_says_where_the_project_is() {
+    let dir = project();
+    let mut host = ready(Config::default()).await;
+    host.local = Some(dir.path().to_path_buf());
+    let id = open(&mut host, "").await;
+    assert_eq!(host.located, ["croft://local/p1/"]);
+    let done = host
+        .wait_for(|p| p["indexId"] == json!(id) && p["done"] == json!(true))
+        .await;
+    assert_eq!(done["found"], json!(4));
+}
+
+#[tokio::test]
+async fn fr1_a_host_that_cannot_say_where_the_project_is_is_not_available() {
+    let mut host = ready(Config::default()).await;
+    let response = host.execute("bloom.open", json!({ "root": "" })).await;
+    let error = response.outcome.expect_err("an error");
+    assert!(error.message.contains("folder"), "{}", error.message);
+}
+
+/// A host like Croft today: no streaming addresses.
+async fn opened_without_streaming(dir: &tempfile::TempDir) -> (Host, Value) {
+    let mut host = ready(config(dir)).await;
+    host.unserved = vec!["fs.streamUrl", "storage.cachePath"];
+    let id = open(&mut host, "").await;
+    let params = json!({ "indexId": id, "from": 0, "count": 100 });
+    let page = result("ItemsResult", host.execute("bloom.items", params).await);
+    (host, page)
+}
+
+fn id_of(page: &Value, name: &str) -> Value {
+    page["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["name"] == json!(name))
+        .unwrap()["id"]
+        .clone()
+}
+
+fn data_bytes(url: &str, mime: &str) -> Vec<u8> {
+    let data = url
+        .strip_prefix(&format!("data:{mime};base64,"))
+        .unwrap_or_else(|| panic!("a {mime} data URL, got {:.60}", url));
+    STANDARD.decode(data).unwrap()
+}
+
+#[tokio::test]
+async fn fr8_without_streaming_a_small_image_is_sent_as_it_is() {
+    let dir = tempfile::tempdir().unwrap();
+    image::RgbImage::new(3, 2)
+        .save(dir.path().join("a.png"))
+        .unwrap();
+    let (mut host, page) = opened_without_streaming(&dir).await;
+
+    let args = json!({ "id": id_of(&page, "a.png") });
+    let media = result("MediaResult", host.execute("bloom.media", args).await);
+    let sent = data_bytes(media["url"].as_str().unwrap(), "image/png");
+    assert_eq!(sent, std::fs::read(dir.path().join("a.png")).unwrap());
+}
+
+#[tokio::test]
+async fn fr8_without_streaming_a_large_image_is_sent_scaled_down() {
+    let dir = tempfile::tempdir().unwrap();
+    // Noise, so it stays large as a PNG.
+    let mut seed = 1u32;
+    image::RgbImage::from_fn(3000, 1500, |_, _| {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        let [r, g, b, _] = seed.to_le_bytes();
+        image::Rgb([r, g, b])
+    })
+    .save(dir.path().join("big.png"))
+    .unwrap();
+    let (mut host, page) = opened_without_streaming(&dir).await;
+
+    let args = json!({ "id": id_of(&page, "big.png") });
+    let media = result("MediaResult", host.execute("bloom.media", args).await);
+    let sent = data_bytes(media["url"].as_str().unwrap(), "image/webp");
+    let preview = image::load_from_memory(&sent).unwrap();
+    assert_eq!((preview.width(), preview.height()), (2560, 1280));
+}
+
+#[tokio::test]
+async fn fr8_without_streaming_video_and_unreadable_images_say_why() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "a.mp4");
+    write(dir.path(), "b.heic");
+    let (mut host, page) = opened_without_streaming(&dir).await;
+
+    for (name, words) in [("a.mp4", "needs Croft streaming"), ("b.heic", "can't show")] {
+        let args = json!({ "id": id_of(&page, name) });
+        let error = host.execute("bloom.media", args).await.outcome.unwrap_err();
+        assert!(error.message.contains(words), "{name}: {}", error.message);
+    }
 }

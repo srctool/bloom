@@ -3,13 +3,28 @@
 
 //! `bloom.media`: full images and videos are loaded from the host's streaming URL, not sent
 //! through RPC (BL-2).
+//!
+//! Croft doesn't serve `fs.streamUrl` yet. Until it does, an image travels as a `data:` URL,
+//! scaled down if it's large, and video and audio can't be played.
 
+use std::path::{Path, PathBuf};
+
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use bloom_core::index::Item;
+use bloom_core::thumbs;
+use bloom_core::walk::MediaKind;
 use croft_protocol::{ErrorCode, RpcError};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use srctool_sprout::Context;
 
 use crate::gallery::error;
+
+/// Largest file sent as it is. As base64 it's a third larger, and a message has 16 MiB at most.
+const MAX_AS_IS: u64 = 3 * 1024 * 1024;
+/// The longer side of a scaled-down image: enough for a large window.
+const PREVIEW_EDGE: u32 = 2560;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -30,19 +45,74 @@ pub async fn active_project(ctx: &Context) -> Result<String, RpcError> {
     Ok(project.to_owned())
 }
 
-/// Asks the host for the URL of the file at `path` below the active project.
-pub async fn url(ctx: &Context, path: &str) -> Result<MediaResult, RpcError> {
+/// Asks the host for the URL of the file at `path` below the active project; `None` if the host
+/// has no streaming URLs.
+pub async fn url(ctx: &Context, path: &str) -> Result<Option<MediaResult>, RpcError> {
     let project = active_project(ctx).await?;
     // The sidecar runs on the project's device, which an address calls `local`.
     let uri = format!("croft://local/{project}/{path}");
-    let answer: Value = ctx
+    let answer: Value = match ctx
         .client
         .call("fs.streamUrl", &json!({ "uri": uri }))
-        .await?;
+        .await
+    {
+        Ok(answer) => answer,
+        Err(refused) if refused.code == ErrorCode::MethodNotFound => return Ok(None),
+        Err(refused) => return Err(refused),
+    };
     let url = answer["url"]
         .as_str()
         .ok_or_else(|| error(ErrorCode::InternalError, "The host gave no URL."))?;
-    Ok(MediaResult {
+    Ok(Some(MediaResult {
         url: url.to_owned(),
+    }))
+}
+
+/// The file itself as a `data:` URL, for a host without streaming.
+pub async fn inline(item: Item) -> Result<MediaResult, RpcError> {
+    if item.kind != MediaKind::Image {
+        return Err(error(
+            ErrorCode::NotAvailable,
+            "Playing video and audio needs Croft streaming, which isn't built yet.",
+        ));
+    }
+    // Reading and scaling may be slow: not on the thread that answers requests.
+    let path: PathBuf = item.path;
+    let url = tokio::task::spawn_blocking(move || data_url(&path))
+        .await
+        .map_err(|failed| error(ErrorCode::InternalError, failed.to_string()))??;
+    Ok(MediaResult { url })
+}
+
+fn data_url(path: &Path) -> Result<String, RpcError> {
+    let gone = |_| error(ErrorCode::NotFound, "The file can't be read.");
+    let size = std::fs::metadata(path).map_err(gone)?.len();
+    let (mime, bytes) = match webview_mime(path) {
+        Some(mime) if size <= MAX_AS_IS => (mime, std::fs::read(path).map_err(gone)?),
+        _ => {
+            let preview = thumbs::scaled(path, PREVIEW_EDGE).map_err(|failed| {
+                error(
+                    ErrorCode::NotAvailable,
+                    format!("Bloom can't show this image yet: {failed}."),
+                )
+            })?;
+            ("image/webp", preview)
+        }
+    };
+    Ok(format!("data:{mime};base64,{}", STANDARD.encode(bytes)))
+}
+
+/// The type of a file the webview shows by itself.
+fn webview_mime(path: &Path) -> Option<&'static str> {
+    let extension = path.extension()?.to_str()?.to_ascii_lowercase();
+    Some(match extension.as_str() {
+        "jpg" | "jpeg" => "image/jpeg",
+        "png" => "image/png",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "bmp" => "image/bmp",
+        "avif" => "image/avif",
+        "svg" => "image/svg+xml",
+        _ => return None,
     })
 }

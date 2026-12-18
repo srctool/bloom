@@ -107,15 +107,19 @@ pub fn cached(cache: &Cache, path: &Path, size: ThumbSize) -> Result<Arc<Vec<u8>
 
 /// Makes the WebP thumbnail of the image at `path`.
 pub fn make(path: &Path, size: ThumbSize) -> Result<Vec<u8>, ThumbError> {
+    scaled(path, size.long_edge())
+}
+
+/// The image at `path` as a WebP no longer than `edge` on either side, not cached.
+pub fn scaled(path: &Path, edge: u32) -> Result<Vec<u8>, ThumbError> {
     // Decoders can panic on malformed input; one bad file mustn't take the sidecar down.
-    catch_unwind(AssertUnwindSafe(|| make_unguarded(path, size)))
+    catch_unwind(AssertUnwindSafe(|| make_unguarded(path, edge)))
         .unwrap_or_else(|_| Err(ThumbError::decode("the decoder crashed")))
 }
 
-fn make_unguarded(path: &Path, size: ThumbSize) -> Result<Vec<u8>, ThumbError> {
+fn make_unguarded(path: &Path, edge: u32) -> Result<Vec<u8>, ThumbError> {
     // The content decides the format; the extension is only the fallback (TGA has no magic).
     let reader = ImageReader::open(path)?.with_guessed_format()?;
-    let edge = size.long_edge();
     let _reserved;
     let (image, orientation) = if reader.format() == Some(ImageFormat::Jpeg) {
         let (image, orientation, guard) = decode_jpeg(path, edge)?;

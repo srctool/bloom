@@ -1,19 +1,23 @@
 {
   "name": "@srctool/bloom-viewer",
   "version": "0.0.0",
-  "description": "The carousel and image canvas (main, its own layout)",
+  "description": "The carousel and image canvas, shown by the grid's view",
   "license": "MPL-2.0",
   "type": "module",
   "private": true,
   "scripts": {
-    "build": "tsc -p tsconfig.json --noEmit && vite build"
+    "build": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "@srctool/bloom-protocol": "workspace:*",
     "@srctool/bloom-shared": "workspace:*",
     "lit": "^3.3.3"
   },
-  "devDependencies": {
-    "vite": "^8.4.1"
+  "main": "dist/viewer.js",
+  "types": "dist/viewer.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/viewer.d.ts",
+      "default": "./dist/viewer.js"
+    }
   }
 }

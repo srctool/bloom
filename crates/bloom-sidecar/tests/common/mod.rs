@@ -13,7 +13,7 @@ use std::time::Duration;
 use bloom_sidecar::Config;
 use croft_protocol::codec::MessageCodec;
 use croft_protocol::handshake::{self, IdRef, InitializeParams, SproutInfo};
-use croft_protocol::{Message, Notification, Request, Response};
+use croft_protocol::{ErrorCode, Message, Notification, Request, Response, RpcError};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use srctool_sprout::{Exit, SproutError};
@@ -32,6 +32,12 @@ pub struct Host {
     /// The address of every `fs.watch`, and the id of every `fs.unwatch`.
     pub watched: Vec<String>,
     pub unwatched: Vec<String>,
+    /// What `fs.localPath` answers; `None` is a host that doesn't serve it yet.
+    pub local: Option<std::path::PathBuf>,
+    /// The address of every `fs.localPath` the sidecar asked for.
+    pub located: Vec<String>,
+    /// Methods this host doesn't serve, as Croft today.
+    pub unserved: Vec<&'static str>,
     /// The cache folder the host hands out.
     pub cache: tempfile::TempDir,
 }
@@ -48,6 +54,15 @@ impl Host {
             .expect("the sidecar answers in time");
         let message = next.expect("open").expect("framing").expect("message");
         if let Message::Request(request) = &message
+            && self.unserved.contains(&request.method.as_str())
+        {
+            let answer = request
+                .clone()
+                .err(RpcError::new(ErrorCode::MethodNotFound));
+            self.send(Message::Response(answer)).await;
+            return message;
+        }
+        if let Message::Request(request) = &message
             && request.method == "storage.cachePath"
         {
             let path = self.cache.path().to_string_lossy().into_owned();
@@ -60,6 +75,27 @@ impl Host {
             let answer = request
                 .clone()
                 .ok(json!({ "project": { "id": "p1", "name": "Demo" } }));
+            self.send(Message::Response(answer)).await;
+        }
+        if let Message::Request(request) = &message
+            && request.method == "projects.roots"
+        {
+            let answer = request
+                .clone()
+                .ok(json!({ "roots": ["croft://local/p1/"] }));
+            self.send(Message::Response(answer)).await;
+        }
+        if let Message::Request(request) = &message
+            && request.method == "fs.localPath"
+        {
+            let uri = request.params.clone().unwrap()["uri"].clone();
+            self.located.push(uri.as_str().unwrap().to_owned());
+            let answer = match &self.local {
+                Some(path) => request.clone().ok(json!({ "path": path })),
+                None => request
+                    .clone()
+                    .err(RpcError::new(ErrorCode::MethodNotFound)),
+            };
             self.send(Message::Response(answer)).await;
         }
         if let Message::Request(request) = &message
@@ -156,6 +192,9 @@ pub fn start(config: Config) -> (Host, JoinHandle<Result<Exit, SproutError>>) {
         streamed: Vec::new(),
         watched: Vec::new(),
         unwatched: Vec::new(),
+        local: None,
+        located: Vec::new(),
+        unserved: Vec::new(),
         cache: tempfile::tempdir().expect("temp"),
     };
     (host, task)

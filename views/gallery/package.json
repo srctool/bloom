@@ -12,6 +12,7 @@
     "@lit-labs/virtualizer": "^2.1.1",
     "@srctool/bloom-protocol": "workspace:*",
     "@srctool/bloom-shared": "workspace:*",
+    "@srctool/bloom-viewer": "workspace:*",
     "lit": "^3.3.3"
   },
   "devDependencies": {

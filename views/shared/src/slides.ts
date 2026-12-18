@@ -32,6 +32,8 @@ export class MediaUrls {
   #changed: () => void;
   /** Oldest first. */
   #held = new Map<string, Media>();
+  /** Raised with each `want`, which makes the one before it stop. */
+  #turn = 0;
 
   constructor(sidecar: Sidecar, preload: (url: string) => void, changed: () => void) {
     this.#sidecar = sidecar;
@@ -50,7 +52,9 @@ export class MediaUrls {
 
   /** Gets the addresses of `items`, the shown one first. */
   async want(items: readonly Item[]): Promise<void> {
+    const turn = ++this.#turn;
     for (const item of items) {
+      if (turn !== this.#turn) return;
       const held = this.#held.get(item.id);
       if (held && "url" in held) {
         this.#keep(item.id, held);

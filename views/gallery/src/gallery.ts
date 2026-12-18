@@ -26,12 +26,12 @@ import {
   sectionOf,
   TILE_SIZES,
 } from "@srctool/bloom-shared";
-import { css, html, LitElement, nothing, type PropertyValues } from "lit";
+import { css, html, LitElement, nothing, type PropertyValues, svg } from "lit";
 
 const GAP = 8;
 const PADDING = 12;
 /** Rows beyond the screen, on each side, whose thumbnails are asked for early. */
-const MARGIN_ROWS = 3;
+const MARGIN_ROWS = 6;
 /** A pause in typing before the name filter is applied. */
 const TYPING_MS = 200;
 const ARROWS: Record<string, Direction> = {
@@ -40,6 +40,11 @@ const ARROWS: Record<string, Direction> = {
   ArrowUp: "up",
   ArrowDown: "down",
 };
+
+/** Stands in for a file that has no thumbnail. */
+const FILE = svg`<svg viewBox="0 0 16 16" aria-hidden="true">
+  <path d="M3.5 1.5h6l3 3v10h-9z" fill="none" stroke="currentColor" stroke-width="0.8" />
+</svg>`;
 
 /** What the grid reads about items; `GridWindow` provides it. */
 export interface Tiles {
@@ -69,6 +74,8 @@ function formatSize(bytes: number): string {
 export class BloomGallery extends LitElement {
   static override properties = {
     folder: { attribute: false },
+    root: { attribute: false },
+    scope: { attribute: false },
     query: { state: true },
     size: { type: Number },
     collapsed: { attribute: false },
@@ -81,8 +88,8 @@ export class BloomGallery extends LitElement {
       display: flex;
       flex-direction: column;
       height: 100vh;
-      font-family: system-ui, sans-serif;
-      font-size: 13px;
+      font-family: var(--camo-type-body-medium-family, system-ui, sans-serif);
+      font-size: var(--camo-type-body-medium-size, 13px);
     }
     header {
       display: flex;
@@ -91,6 +98,47 @@ export class BloomGallery extends LitElement {
       padding: 8px ${PADDING}px;
       flex-wrap: wrap;
     }
+    button,
+    select,
+    input[type="search"] {
+      border: 1px solid var(--camo-color-outline-variant, ButtonBorder);
+      border-radius: var(--camo-shape-small, 6px);
+      background: var(--camo-color-surface-container, ButtonFace);
+      color: var(--camo-color-on-surface, ButtonText);
+      font: inherit;
+    }
+    button,
+    select {
+      cursor: pointer;
+    }
+    button:disabled {
+      opacity: 0.4;
+      cursor: default;
+    }
+    input {
+      accent-color: var(--camo-color-primary, AccentColor);
+    }
+    :focus-visible {
+      outline: 2px solid var(--camo-color-primary, Highlight);
+    }
+    .views {
+      display: flex;
+    }
+    .views button {
+      padding: 2px 12px;
+    }
+    .views button:first-child {
+      border-radius: 6px 0 0 6px;
+    }
+    .views button:last-child {
+      margin-left: -1px;
+      border-radius: 0 6px 6px 0;
+    }
+    .views button[aria-pressed="true"] {
+      background: var(--camo-color-primary, Highlight);
+      border-color: var(--camo-color-primary, Highlight);
+      color: var(--camo-color-on-primary, HighlightText);
+    }
     .controls {
       display: flex;
       flex-wrap: wrap;
@@ -98,6 +146,7 @@ export class BloomGallery extends LitElement {
     }
     lit-virtualizer {
       flex: 1;
+      min-height: 0;
       outline: none;
     }
     .section,
@@ -122,27 +171,62 @@ export class BloomGallery extends LitElement {
       gap: ${GAP}px;
       padding-bottom: ${GAP}px;
     }
+    /* As in Finder: the picture on the view's own background, its name below. */
     .tile {
-      position: relative;
       flex: none;
-      border-radius: 6px;
-      background: color-mix(in srgb, currentColor 8%, transparent);
+      min-width: 0;
+      text-align: center;
+      cursor: default;
+    }
+    .picture {
+      position: relative;
+      display: grid;
+      place-items: center;
+      border-radius: 8px;
       overflow: hidden;
     }
-    .tile img {
-      width: 100%;
-      height: 100%;
+    .picture img {
+      width: calc(100% - 8px);
+      height: calc(100% - 8px);
       object-fit: contain;
     }
-    .tile[aria-selected="true"] {
-      outline: 3px solid Highlight;
+    /* Holds the place of a thumbnail still on its way. */
+    .waiting {
+      width: 72%;
+      height: 72%;
+      border-radius: 6px;
+      background: var(--camo-color-surface-container, ButtonFace);
+    }
+    .picture svg {
+      width: 40%;
+      height: 40%;
+      color: var(--camo-color-on-surface-variant, GrayText);
+    }
+    /* Room for two lines even when one is used: rows of different heights would make the
+       virtualized list shift as it scrolls. */
+    .label {
+      height: 2.7em;
+      margin-top: 4px;
     }
     .name {
-      position: absolute;
-      inset: auto 4px 4px;
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
       overflow: hidden;
-      white-space: nowrap;
-      text-overflow: ellipsis;
+      overflow-wrap: anywhere;
+      width: fit-content;
+      max-width: 100%;
+      margin: 0 auto;
+      padding: 0 6px;
+      border-radius: 4px;
+      line-height: 1.35;
+    }
+    .tile[aria-selected="true"] .picture {
+      background: var(--camo-color-surface-container-high, ButtonFace);
+    }
+    .tile[aria-selected="true"] .name {
+      background: var(--camo-color-primary, Highlight);
+      color: var(--camo-color-on-primary, HighlightText);
     }
     .badge {
       position: absolute;
@@ -150,12 +234,16 @@ export class BloomGallery extends LitElement {
       right: 4px;
       padding: 1px 6px;
       border-radius: 8px;
-      background: rgb(0 0 0 / 60%);
-      color: white;
+      background: var(--camo-color-inverse-surface, CanvasText);
+      color: var(--camo-color-inverse-on-surface, Canvas);
     }
   `;
 
   declare folder: FolderState | undefined;
+  /** The project's name, where the path bar starts. */
+  declare root: string;
+  /** The folder being shown, if one was chosen. */
+  declare scope: string | undefined;
   declare private query: FilterEvent;
   declare size: number;
   declare collapsed: Set<string>;
@@ -168,8 +256,6 @@ export class BloomGallery extends LitElement {
   #reported = "";
   #indexId: string | undefined;
   #typing: ReturnType<typeof setTimeout> | undefined;
-  /** To be revealed once the view has a size again: a layout can hide it. */
-  #unrevealed: number | undefined;
   /** Typed but not yet applied. */
   #name: string | undefined;
   #resize = new ResizeObserver(() => this.#measure());
@@ -177,6 +263,8 @@ export class BloomGallery extends LitElement {
   constructor() {
     super();
     this.folder = undefined;
+    this.root = "";
+    this.scope = undefined;
     this.query = EVERYTHING;
     this.size = 3;
     this.collapsed = new Set();
@@ -204,11 +292,15 @@ export class BloomGallery extends LitElement {
     this.#measure();
   }
 
-  /** The filter that's applied, which the carousel reads through too. */
-  get filter(): FilterEvent {
-    return this.query;
+  /** Another folder: from the top, with nothing selected. */
+  restart() {
+    this.selected = undefined;
+    const list = this.renderRoot.querySelector("lit-virtualizer");
+    if (list) list.scrollTop = 0;
+    this.invalidate();
   }
 
+  /** New items or thumbnails arrived. */
   /** The position of the selected tile. */
   get selection(): number | undefined {
     return this.selected;
@@ -220,7 +312,6 @@ export class BloomGallery extends LitElement {
     this.refresh();
   }
 
-  /** New items or thumbnails arrived. */
   refresh() {
     this.requestUpdate();
     this.renderRoot.querySelector("lit-virtualizer")?.requestUpdate();
@@ -235,11 +326,6 @@ export class BloomGallery extends LitElement {
   #measure() {
     const tile = TILE_SIZES[this.size - 1] ?? TILE_SIZES[2];
     this.columns = columnsFor(this.clientWidth - 2 * PADDING, tile, GAP);
-    const waiting = this.#unrevealed;
-    if (waiting !== undefined && this.clientWidth > 0) {
-      this.#unrevealed = undefined;
-      this.reveal(waiting).catch((error: unknown) => console.error(error));
-    }
   }
 
   override willUpdate() {
@@ -281,10 +367,6 @@ export class BloomGallery extends LitElement {
   async reveal(position: number) {
     const folder = this.folder;
     if (!folder || folder.kind === "failed") return;
-    if (this.clientWidth === 0) {
-      this.#unrevealed = position;
-      return;
-    }
     const section = sectionOf(folder.sections, position);
     if (section !== undefined && this.collapsed.has(section)) this.#toggle(section);
     this.selected = position;
@@ -397,7 +479,7 @@ export class BloomGallery extends LitElement {
       aria-label=${label}
       aria-selected=${this.selected === position}
       title=${item?.name ?? ""}
-      style="width:${edge}px;height:${edge}px"
+      style="width:${edge}px"
       @click=${() => {
         this.selected = position;
         this.refresh();
@@ -410,9 +492,18 @@ export class BloomGallery extends LitElement {
         this.#menu(position, event.clientX, event.clientY);
       }}
     >
-      ${url ? html`<img src=${url} alt="" />` : html`<span class="name">${item?.name}</span>`}
-      ${item?.kind === "video" ? html`<span class="badge">▶</span>` : nothing}
-      ${item?.kind === "audio" ? html`<span class="badge">♪</span>` : nothing}
+      <div class="picture" style="height:${edge}px">
+        ${
+          url
+            ? html`<img src=${url} alt="" decoding="sync" />`
+            : url === null || (item && item.kind !== "image")
+              ? FILE
+              : html`<div class="waiting"></div>`
+        }
+        ${item?.kind === "video" ? html`<span class="badge">▶</span>` : nothing}
+        ${item?.kind === "audio" ? html`<span class="badge">♪</span>` : nothing}
+      </div>
+      <div class="label"><span class="name">${item?.name}</span></div>
     </div>`;
   }
 
@@ -421,7 +512,7 @@ export class BloomGallery extends LitElement {
       return html`<div class="section" role="row">
         <div role="rowheader">
           <button aria-expanded=${!row.collapsed} @click=${() => this.#toggle(row.path)}>
-            ${row.collapsed ? "▸" : "▾"} ${folderName(row.path)} (${row.count})
+            ${row.collapsed ? "▸" : "▾"} ${folderName(row.path)}
           </button>
         </div>
       </div>`;
@@ -433,9 +524,9 @@ export class BloomGallery extends LitElement {
   #status(): string {
     switch (this.folder?.kind) {
       case "walking":
-        return `Looking for images and videos… ${this.folder.total} found.`;
+        return "Looking for images and videos…";
       case "ready":
-        return this.folder.total === 0 ? emptyMessage(this.query) : `${this.folder.total} items`;
+        return this.folder.total === 0 ? emptyMessage(this.query) : "";
       case "failed":
         return `Bloom couldn't open this folder. ${this.folder.message}`;
       default:
@@ -443,11 +534,23 @@ export class BloomGallery extends LitElement {
     }
   }
 
+  #pathbar() {
+    const item = this.selected === undefined ? undefined : this.tiles?.item(this.selected);
+    return html`<bloom-pathbar
+      .root=${this.root}
+      .section=${item?.section ?? this.scope ?? ""}
+      .file=${item?.name}
+    ></bloom-pathbar>`;
+  }
+
   override render() {
     return html`<header>
+        <div class="views" role="group" aria-label="View">
+          <button aria-pressed="true">Grid</button>
+          <button aria-pressed="false" @click=${() => this.#show()}>Carousel</button>
+        </div>
         <span role="status">${this.#status()}</span>
         <div class="controls">
-          <button @click=${() => this.#show()}>Carousel</button>
           <label>
             Show
             <select
@@ -493,7 +596,8 @@ export class BloomGallery extends LitElement {
           this.#visible = [event.first, event.last];
           this.#report();
         }}
-      ></lit-virtualizer>`;
+      ></lit-virtualizer>
+      ${this.#pathbar()}`;
   }
 }
 

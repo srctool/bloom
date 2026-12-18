@@ -25,9 +25,6 @@ permissions = { fs = { read = ["project"], write = ["project"], direct = ["proje
 [[parts]]
 id = "viewer"
 required = true
-# The carousel is a view of its own, and a view gets only its part's permissions: these are for
-# its Rename, Move to Trash and Copy Path.
-permissions = { fs = { write = ["project"] }, clipboard = ["write"] }
 
 [[parts]]
 id = "video"
@@ -45,13 +42,6 @@ title = "Bloom"
 entry = "views/gallery/dist/index.html"
 
 [[contributes.views]]
-id = "viewer"
-part = "viewer"
-area = "main"
-title = "Carousel"
-entry = "views/viewer/dist/index.html"
-
-[[contributes.views]]
 id = "folders"
 part = "gallery"
 area = "side"
@@ -62,19 +52,6 @@ entry = "views/folders/dist/index.html"
 [workbench]
 fileTree = "replace"
 layout = ["side:folders", "main:gallery"]
-
-# The host switches between these (ADR-68); the first is current when a project is first opened.
-[[contributes.workbench.layouts]]
-id = "grid"
-part = "gallery"
-title = "Grid"
-views = ["side:folders", "main:gallery"]
-
-[[contributes.workbench.layouts]]
-id = "carousel"
-part = "viewer"
-title = "Carousel"
-views = ["main:viewer"]
 
 # Views call the sidecar through commands until plugin API v0 defines another way.
 [[contributes.commands]]

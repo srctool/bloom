@@ -193,3 +193,13 @@ async fn fr4_bad_requests_are_refused() {
         assert_eq!(code(host.execute("bloom.thumbs", params).await), want);
     }
 }
+
+#[tokio::test]
+async fn fr4_thumbnails_are_made_when_the_host_names_no_cache_folder() {
+    let (_dir, mut host, index, ids) = opened(1).await;
+    host.unserved = vec!["storage.cachePath"];
+    let args = json!({ "indexId": index, "ids": [ids["img0.png"]], "size": 1 });
+    let asked = result("ThumbsResult", host.execute("bloom.thumbs", args).await);
+    let thumbs = collect(&mut host, asked["streamId"].as_str().unwrap()).await;
+    assert!(thumbs[&ids["img0.png"]]["webp"].is_string());
+}

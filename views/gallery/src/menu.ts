@@ -2,12 +2,7 @@
 // Copyright (C) 2026 Bloom contributors
 
 /** The context menu (FR-12): a small list at the pointer, usable with the keys. */
-import type { Item } from "@srctool/bloom-protocol";
-import type { ViewClient } from "@srctool/sprout";
 import { css, html, LitElement } from "lit";
-
-import { writeClipboard } from "./clipboard.js";
-import { copyPath, rename, trash } from "./files.js";
 
 export interface MenuEntry {
   id: string;
@@ -27,12 +22,13 @@ export class BloomMenu extends LitElement {
       flex-direction: column;
       min-width: 160px;
       padding: 4px;
-      border: 1px solid color-mix(in srgb, CanvasText 20%, transparent);
+      border: 1px solid var(--camo-color-outline-variant, ButtonBorder);
       border-radius: 6px;
-      background: Canvas;
-      color: CanvasText;
-      box-shadow: 0 4px 16px rgb(0 0 0 / 25%);
-      font: 13px system-ui, sans-serif;
+      background: var(--camo-color-surface-container-high, Canvas);
+      color: var(--camo-color-on-surface, CanvasText);
+      box-shadow: 0 4px 16px color-mix(in srgb, var(--camo-color-scrim, CanvasText) 25%, transparent);
+      font-family: var(--camo-type-body-medium-family, system-ui, sans-serif);
+      font-size: var(--camo-type-body-medium-size, 13px);
     }
     :host([hidden]) {
       display: none;
@@ -48,8 +44,8 @@ export class BloomMenu extends LitElement {
     }
     button:hover,
     button:focus-visible {
-      background: Highlight;
-      color: HighlightText;
+      background: var(--camo-color-primary, Highlight);
+      color: var(--camo-color-on-primary, HighlightText);
       outline: none;
     }
   `;
@@ -127,34 +123,4 @@ declare global {
   interface HTMLElementTagNameMap {
     "bloom-menu": BloomMenu;
   }
-}
-
-/** The actions on a file, from the menu or the keys, in the grid and in the carousel (FR-12). */
-export function itemMenu(host: ViewClient, menu: BloomMenu) {
-  const report = (error: unknown) => console.error(error);
-  let target: Item | undefined;
-  const toTrash = (item: Item | undefined) => {
-    if (item) trash(host, item).catch(report);
-  };
-  menu.addEventListener("bloom-choose", (event) => {
-    if (!target) return;
-    const chosen = (event as CustomEvent<string>).detail;
-    if (chosen === "copy") copyPath(host, target, writeClipboard).catch(report);
-    else if (chosen === "rename") rename(host, target).catch(report);
-    else if (chosen === "trash") toTrash(target);
-  });
-  return {
-    trash: toTrash,
-    // Reveal and Open With wait for host methods.
-    offer(item: Item | undefined, x: number, y: number) {
-      if (!item) return;
-      target = item;
-      const entries = [
-        { id: "copy", label: "Copy Path" },
-        { id: "rename", label: "Rename…" },
-        { id: "trash", label: "Move to Trash…" },
-      ];
-      menu.open(x, y, entries).catch(report);
-    },
-  };
 }

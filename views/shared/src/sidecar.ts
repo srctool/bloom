@@ -4,8 +4,7 @@
 /**
  * How views call `bloom.*` methods (`docs/design/03 - Protocol.md`).
  *
- * Plugin API v0 doesn't define how a view reaches its own sidecar, so views only know this
- * interface and the one adapter below can be replaced when Croft defines it.
+ * Views only know this interface, so the way to the sidecar is one adapter.
  */
 export interface Sidecar {
   call(method: string, params?: unknown): Promise<unknown>;
@@ -16,14 +15,11 @@ export interface Host {
   request(method: string, params?: unknown): Promise<unknown>;
 }
 
-/** Runs each method as the host command of the same name. */
-export function commandSidecar(host: Host): Sidecar {
+/** Reaches this sprout's own sidecar with `sidecar.call` (ADR-66). */
+export function hostSidecar(host: Host): Sidecar {
   return {
     call: (method, params) =>
-      host.request(
-        "commands.execute",
-        params === undefined ? { id: method } : { id: method, args: params },
-      ),
+      host.request("sidecar.call", params === undefined ? { method } : { method, params }),
   };
 }
 
