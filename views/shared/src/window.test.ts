@@ -5,8 +5,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { fakeSidecar } from "./sidecar.js";
+import { KEEP_THUMBS, ThumbCache } from "./thumbcache.js";
 import type { Show, ThumbLoader } from "./thumbs.js";
-import { GridWindow, KEEP_THUMBS } from "./window.js";
+import { GridWindow } from "./window.js";
 
 /** A folder of `total` items, `i<position>`, and a thumbnail loader the test answers by hand. */
 function fakes(total = 10_000) {
@@ -149,4 +150,37 @@ test("FR-4 while positions are read again, the grid keeps showing what it had", 
   assert.equal(fetched.length, 2);
   grid.open("2");
   assert.equal(grid.item(0), undefined, "another folder starts empty");
+});
+
+test("#69 C a filter or folder change keeps the thumbnails already made and asks only for the rest", async () => {
+  const { grid, requests } = fakes();
+  grid.open("1");
+  await grid.show([0, 1], [], 2);
+  requests[0]?.show("i0", "data:0");
+  requests[0]?.show("i1", "data:1");
+  // Another filter: a new index, the same files at the same or other positions.
+  grid.open("2");
+  grid.reset();
+  assert.equal(grid.thumb("i0"), "data:0", "still there while the items are read again");
+  await grid.show([0, 1, 2], [], 2);
+  assert.deepEqual(requests[1]?.ids, ["i2"], "only the one not held");
+});
+
+test("#69 C two windows on one cache share what either has loaded", () => {
+  const cache = new ThumbCache();
+  const idle: ThumbLoader = { load: async () => ({ cancel: async () => {} }) };
+  const sidecar = fakeSidecar({ "bloom.items": () => ({ items: [] }) });
+  const a = new GridWindow(sidecar, idle, () => {}, cache);
+  const b = new GridWindow(sidecar, idle, () => {}, cache);
+  cache.set("x", 3, "data:x");
+  assert.equal(a.thumb("x"), "data:x");
+  assert.equal(b.thumb("x"), "data:x");
+});
+
+test("#69 C another size of the same file stands in until the right one arrives", () => {
+  const cache = new ThumbCache();
+  cache.set("a", 2, "data:small");
+  assert.equal(cache.best("a", 4), "data:small");
+  assert.equal(cache.fresh("a", 4), undefined, "but it is still to be asked for");
+  assert.equal(cache.best("b", 4), undefined);
 });

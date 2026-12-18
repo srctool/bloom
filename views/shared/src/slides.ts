@@ -11,7 +11,7 @@ import type { Item, MediaResult } from "@srctool/bloom-protocol";
 import type { Sidecar } from "./sidecar.js";
 
 /** Addresses kept: the shown item, its neighbours and a few just left. */
-export const KEEP_URLS = 8;
+export const KEEP_URLS = 12;
 
 export type Media = { url: string } | { error: string };
 
@@ -28,14 +28,14 @@ export function around(position: number, total: number, radius: number): number[
 
 export class MediaUrls {
   #sidecar: Sidecar;
-  #preload: (url: string) => void;
+  #preload: (id: string, url: string) => void;
   #changed: () => void;
   /** Oldest first. */
   #held = new Map<string, Media>();
   /** Raised with each `want`, which makes the one before it stop. */
   #turn = 0;
 
-  constructor(sidecar: Sidecar, preload: (url: string) => void, changed: () => void) {
+  constructor(sidecar: Sidecar, preload: (id: string, url: string) => void, changed: () => void) {
     this.#sidecar = sidecar;
     this.#preload = preload;
     this.#changed = changed;
@@ -63,7 +63,7 @@ export class MediaUrls {
       try {
         const { url } = (await this.#sidecar.call("bloom.media", { id: item.id })) as MediaResult;
         this.#keep(item.id, { url });
-        if (item.kind === "image") this.#preload(url);
+        if (item.kind === "image") this.#preload(item.id, url);
       } catch (error) {
         this.#keep(item.id, { error: error instanceof Error ? error.message : String(error) });
       }

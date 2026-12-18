@@ -18,6 +18,7 @@ import {
   ItemInfo,
   isInfoShortcut,
   isTreeShortcut,
+  KEEP_URLS,
   NARROW_PX,
   type Played,
   type Range,
@@ -25,6 +26,7 @@ import {
   restoredTree,
   scoped,
   scopedSidecar,
+  ThumbCache,
   TREE_WIDTH,
   TreeDock,
   thumbLoader,
@@ -272,7 +274,8 @@ croft.ready.then(async ({ theme }) => {
   // The grid and the carousel count positions within the folder chosen in the folders list.
   const sidecar = scopedSidecar(whole);
   const thumbs = await thumbLoader(croft, sidecar);
-  const grid = new GridWindow(sidecar, thumbs, () => gallery.refresh());
+  const cache = new ThumbCache();
+  const grid = new GridWindow(sidecar, thumbs, () => gallery.refresh(), cache);
   gallery.tiles = grid;
   gallery.addEventListener("bloom-shown", (event) => {
     const { visible, margin, size } = (event as CustomEvent<ShownDetail>).detail;
@@ -287,8 +290,19 @@ croft.ready.then(async ({ theme }) => {
     viewer.root = name;
     tree.root = name;
   }, report);
-  const preload = (url: string) => {
-    new Image().src = url;
+  // Decoded pictures are kept for the items around the shown one: an image that was only
+  // started would be dropped and decoded again when the carousel steps onto it (#69 C).
+  const decoded = new Map<string, HTMLImageElement>();
+  const preload = (id: string, url: string) => {
+    const image = new Image();
+    image.src = url;
+    image.decode().catch(() => {});
+    decoded.delete(id);
+    decoded.set(id, image);
+    for (const oldest of decoded.keys()) {
+      if (decoded.size <= KEEP_URLS) break;
+      decoded.delete(oldest);
+    }
   };
   const info = new ItemInfo(sidecar, () => {
     infoPanel.info = info.value;
@@ -306,25 +320,31 @@ croft.ready.then(async ({ theme }) => {
   viewer.addEventListener("bloom-played", (event) => {
     infoPanel.played = (event as CustomEvent<Played | undefined>).detail;
   });
-  const carousel: Carousel = new Carousel(sidecar, thumbs, preload, () => {
-    const open = carousel.position !== undefined;
-    viewer.hidden = !open;
-    gallery.inert = open;
-    if (carousel.position === undefined) {
-      // A video must not keep playing behind the grid.
-      viewer.item = undefined;
-      viewer.media = undefined;
+  const carousel: Carousel = new Carousel(
+    sidecar,
+    thumbs,
+    preload,
+    () => {
+      const open = carousel.position !== undefined;
+      viewer.hidden = !open;
+      gallery.inert = open;
+      if (carousel.position === undefined) {
+        // A video must not keep playing behind the grid.
+        viewer.item = undefined;
+        viewer.media = undefined;
+        tell();
+        return;
+      }
+      viewer.position = carousel.position;
+      viewer.total = carousel.total;
+      viewer.item = carousel.item;
+      viewer.media = carousel.media;
+      viewer.thumb = carousel.thumb;
+      viewer.strip = carousel.strip();
       tell();
-      return;
-    }
-    viewer.position = carousel.position;
-    viewer.total = carousel.total;
-    viewer.item = carousel.item;
-    viewer.media = carousel.media;
-    viewer.thumb = carousel.thumb;
-    viewer.strip = carousel.strip();
-    tell();
-  });
+    },
+    cache,
+  );
   const leave = () => {
     const position = carousel.close();
     if (position !== undefined) gallery.reveal(position).catch(report);

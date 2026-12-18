@@ -10,10 +10,10 @@
 import type { Item, ItemsResult } from "@srctool/bloom-protocol";
 
 import type { Sidecar } from "./sidecar.js";
+import { KEEP_THUMBS, ThumbCache } from "./thumbcache.js";
 import type { ThumbLoader, ThumbStream } from "./thumbs.js";
 
-/** Thumbnails kept in the view: several screens of the smallest tiles. */
-export const KEEP_THUMBS = 600;
+export { KEEP_THUMBS };
 
 export class GridWindow {
   #sidecar: Sidecar;
@@ -24,15 +24,23 @@ export class GridWindow {
   #items = new Map<number, Item>();
   /** The positions of `#items` that are right now. */
   #fresh = new Set<number>();
-  /** Oldest first. `url` is `null` for a file without a thumbnail. */
-  #urls = new Map<string, { url: string | null; size: number }>();
+  /** Shared with the other windows, and kept across filters and folders (#69 C). */
+  #cache: ThumbCache;
+  /** The size step last asked for, which `thumb` answers for. */
+  #size = 3;
   #stream: ThumbStream | undefined;
   /** Raised whenever what's wanted changes, so late answers are recognised. */
   #turn = 0;
   /** Raised when positions stop meaning what they did. */
   #positions = 0;
 
-  constructor(sidecar: Sidecar, thumbs: ThumbLoader, changed: () => void) {
+  constructor(
+    sidecar: Sidecar,
+    thumbs: ThumbLoader,
+    changed: () => void,
+    cache: ThumbCache = new ThumbCache(),
+  ) {
+    this.#cache = cache;
     this.#sidecar = sidecar;
     this.#thumbs = thumbs;
     this.#changed = changed;
@@ -41,7 +49,6 @@ export class GridWindow {
   open(indexId: string): void {
     if (indexId === this.#indexId) return;
     this.#indexId = indexId;
-    this.#urls.clear();
     this.#items.clear();
     this.moved();
   }
@@ -61,10 +68,7 @@ export class GridWindow {
 
   /** These files were written again or renamed: ask anew, showing the old thumbnail until then. */
   stale(ids: readonly string[]): void {
-    for (const id of ids) {
-      const held = this.#urls.get(id);
-      if (held) held.size = 0;
-    }
+    this.#cache.stale(ids);
   }
 
   item(position: number): Item | undefined {
@@ -78,16 +82,23 @@ export class GridWindow {
 
   /** A URL, `null` for no thumbnail, `undefined` while it's still to come. */
   thumb(id: string): string | null | undefined {
-    return this.#urls.get(id)?.url;
+    return this.#cache.best(id, this.#size);
   }
 
   get held(): number {
-    return this.#urls.size;
+    return this.#cache.size;
+  }
+
+  /** Reads the items at these positions, without asking for thumbnails. */
+  async read(positions: readonly number[]): Promise<void> {
+    const indexId = this.#indexId;
+    if (indexId !== undefined) await this.#fetch(indexId, positions);
   }
 
   async show(visible: readonly number[], margin: readonly number[], size: number): Promise<void> {
     const indexId = this.#indexId;
     if (indexId === undefined) return;
+    this.#size = size;
     const turn = ++this.#turn;
     const previous = this.#stream;
     this.#stream = undefined;
@@ -104,27 +115,16 @@ export class GridWindow {
     for (const position of wanted) {
       const id = this.fresh(position)?.id;
       if (id === undefined) continue;
-      const held = this.#urls.get(id);
-      if (held?.size === size) this.#keep(id, held.url, size);
-      else ids.push(id);
+      if (this.#cache.fresh(id, size) === undefined) ids.push(id);
     }
     if (ids.length === 0) return;
     const stream = await this.#thumbs.load(indexId, ids, size, (id, url) => {
       if (indexId !== this.#indexId) return;
-      this.#keep(id, url ?? null, size);
+      this.#cache.set(id, size, url ?? null);
       this.#changed();
     });
     if (turn === this.#turn) this.#stream = stream;
     else await stream.cancel();
-  }
-
-  #keep(id: string, url: string | null, size: number): void {
-    this.#urls.delete(id);
-    this.#urls.set(id, { url, size });
-    for (const oldest of this.#urls.keys()) {
-      if (this.#urls.size <= KEEP_THUMBS) break;
-      this.#urls.delete(oldest);
-    }
   }
 
   /** Reads the missing positions, one call for each unbroken run. */
