@@ -28,16 +28,15 @@ importers:
       lit:
         specifier: ^3.3.3
         version: 3.3.3
-    devDependencies:
-      vite:
-        specifier: ^8.4.1
-        version: 8.4.1(@types/node@26.6.11)
 
   views/gallery:
     dependencies:
       '@lit-labs/virtualizer':
         specifier: ^2.1.1
         version: 2.1.1
+      '@srctool/bloom-folders':
+        specifier: workspace:*
+        version: link:../folders
       '@srctool/bloom-protocol':
         specifier: workspace:*
         version: link:../../protocol

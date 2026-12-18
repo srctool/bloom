@@ -2,8 +2,8 @@
 // Copyright (C) 2026 Bloom contributors
 
 /**
- * The folders list (B2, FR-6): a tree of the folders with their counts, in the grid's order. It
- * shows state and reports which folder was chosen; telling the grid is `main.ts`'s job.
+ * The folder tree (B2, FR-6): the folders with their counts, in the grid's order. It shows state
+ * and reports which folder was chosen; the gallery's view docks or peeks it and filters by it.
  */
 import type { FilterEvent } from "@srctool/bloom-protocol";
 import {
@@ -41,7 +41,7 @@ export class BloomFolders extends LitElement {
   static override styles = css`
     :host {
       display: block;
-      height: 100vh;
+      height: 100%;
       overflow: auto;
       font-family: var(--camo-type-body-medium-family, system-ui, sans-serif);
       font-size: var(--camo-type-body-medium-size, 13px);
@@ -128,28 +128,6 @@ export class BloomFolders extends LitElement {
       outline: 2px solid var(--camo-color-primary, Highlight);
       outline-offset: -2px;
     }
-    /* Squeezed to a rail by the host: the folders' icons alone, named by their tooltips. */
-    @media (max-width: 80px) {
-      :host {
-        scrollbar-width: none;
-      }
-      nav {
-        padding: 4px;
-      }
-      p,
-      .toggle,
-      .leaf,
-      .path,
-      .count {
-        display: none;
-      }
-      .folder {
-        padding: 0;
-      }
-      .choose {
-        justify-content: center;
-      }
-    }
   `;
 
   declare folder: FolderState | undefined;
@@ -176,6 +154,24 @@ export class BloomFolders extends LitElement {
     this.dispatchEvent(new CustomEvent("bloom-jump", { detail }));
   }
 
+  /** Arrows walk the visible rows; → opens a folder and ← closes it. */
+  #keydown = (event: KeyboardEvent) => {
+    const rows = [...this.renderRoot.querySelectorAll<HTMLButtonElement>(".choose")];
+    const at = rows.indexOf(this.shadowRoot?.activeElement as HTMLButtonElement);
+    if (at < 0) return;
+    const path = rows[at]?.dataset.path;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      rows[at + (event.key === "ArrowDown" ? 1 : -1)]?.focus();
+    } else if (event.key === "ArrowRight" && path !== undefined && !this.open.has(path)) {
+      this.#toggle(path);
+    } else if (event.key === "ArrowLeft" && path !== undefined && this.open.has(path)) {
+      this.#toggle(path);
+    } else {
+      return;
+    }
+    event.preventDefault();
+  };
+
   #status(): string | undefined {
     const folder = this.folder;
     if (!folder) return "Connecting to Croft…";
@@ -193,7 +189,12 @@ export class BloomFolders extends LitElement {
   #node(node: FolderNode, depth: number): unknown {
     const { name, path, count, children } = node;
     const open = this.open.has(path);
-    return html`<li>
+    return html`<li
+      role="treeitem"
+      aria-level=${depth + 1}
+      aria-expanded=${children.length > 0 ? String(open) : nothing}
+      aria-selected=${String(this.current === path)}
+    >
       <div class="folder ${this.current === path ? "current" : ""}" style="--depth:${depth}">
         ${
           children.length > 0
@@ -211,6 +212,7 @@ export class BloomFolders extends LitElement {
         }
         <button
           class="choose"
+          data-path=${path}
           title=${path || name}
           aria-current=${this.current === path ? "true" : "false"}
           @click=${() => this.#choose(path)}
@@ -220,7 +222,7 @@ export class BloomFolders extends LitElement {
           <span class="count">${count}</span>
         </button>
       </div>
-      ${open ? html`<ul>${children.map((child) => this.#node(child, depth + 1))}</ul>` : nothing}
+      ${open ? html`<ul role="group">${children.map((child) => this.#node(child, depth + 1))}</ul>` : nothing}
     </li>`;
   }
 
@@ -229,15 +231,16 @@ export class BloomFolders extends LitElement {
     const folder = this.folder;
     const sections = folder && folder.kind !== "failed" ? folder.sections : [];
     return html`${status ? html`<p role="status">${status}</p>` : nothing}
-      <nav aria-label="Folders">
-        <ul>
+      <nav aria-label="Folders" @keydown=${this.#keydown}>
+        <ul role="tree" aria-label="Folders">
           ${
             sections.length > 0
-              ? html`<li>
+              ? html`<li role="treeitem" aria-level="1" aria-selected=${String(this.current === undefined)}>
                   <div class="folder ${this.current === undefined ? "current" : ""}" style="--depth:0">
                     <span class="leaf"></span>
                     <button
                       class="choose"
+                      data-all
                       title=${this.root || "All"}
                       aria-current=${this.current === undefined ? "true" : "false"}
                       @click=${() => this.#choose(undefined)}

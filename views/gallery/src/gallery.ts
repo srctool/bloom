@@ -71,8 +71,15 @@ function formatSize(bytes: number): string {
   return `${(bytes / 1000 ** unit).toFixed(unit ? 1 : 0)} ${units[unit]}`;
 }
 
+/** The folder tree's toggle. */
+const SIDEBAR = svg`<svg viewBox="0 0 16 16" aria-hidden="true">
+  <rect x="1.5" y="2.5" width="13" height="11" rx="2" fill="none" stroke="currentColor" />
+  <path d="M6 2.5v11" fill="none" stroke="currentColor" />
+</svg>`;
+
 export class BloomGallery extends LitElement {
   static override properties = {
+    treeOpen: { type: Boolean },
     folder: { attribute: false },
     root: { attribute: false },
     scope: { attribute: false },
@@ -87,7 +94,7 @@ export class BloomGallery extends LitElement {
     :host {
       display: flex;
       flex-direction: column;
-      height: 100vh;
+      height: 100%;
       font-family: var(--camo-type-body-medium-family, system-ui, sans-serif);
       font-size: var(--camo-type-body-medium-size, 13px);
     }
@@ -120,6 +127,26 @@ export class BloomGallery extends LitElement {
     }
     :focus-visible {
       outline: 2px solid var(--camo-color-primary, Highlight);
+    }
+    .left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .tree {
+      display: grid;
+      place-items: center;
+      width: 28px;
+      height: 24px;
+      padding: 0;
+    }
+    .tree svg {
+      width: 16px;
+      height: 16px;
+    }
+    .tree[aria-expanded="true"] {
+      background: var(--camo-color-secondary-container, ButtonFace);
+      color: var(--camo-color-on-secondary-container, ButtonText);
     }
     .views {
       display: flex;
@@ -246,6 +273,8 @@ export class BloomGallery extends LitElement {
   declare scope: string | undefined;
   declare private query: FilterEvent;
   declare size: number;
+  /** Whether the folder tree is showing, docked or peeking. */
+  declare treeOpen: boolean;
   declare collapsed: Set<string>;
   declare private selected: number | undefined;
   declare private columns: number;
@@ -262,6 +291,7 @@ export class BloomGallery extends LitElement {
 
   constructor() {
     super();
+    this.treeOpen = false;
     this.folder = undefined;
     this.root = "";
     this.scope = undefined;
@@ -382,6 +412,10 @@ export class BloomGallery extends LitElement {
   }
 
   /** Asks for the carousel on the given item, the selected one or the first on screen. */
+  #tree(name: string) {
+    this.dispatchEvent(new CustomEvent(name));
+  }
+
   #show(position?: number) {
     const [first, last] = this.#visible;
     const at = position ?? this.selected ?? positionsIn(this.#rows, first, last)[0] ?? 0;
@@ -545,9 +579,26 @@ export class BloomGallery extends LitElement {
 
   override render() {
     return html`<header>
-        <div class="views" role="group" aria-label="View">
-          <button aria-pressed="true">Grid</button>
-          <button aria-pressed="false" @click=${() => this.#show()}>Carousel</button>
+        <div class="left">
+          <!-- Hovering or focusing peeks the tree, a click docks it; main.ts owns which (FR-6). -->
+          <button
+            class="tree"
+            aria-label="Folders"
+            aria-expanded=${String(this.treeOpen)}
+            aria-keyshortcuts="Meta+B Control+B"
+            title="Folders (⌘B or Ctrl+B)"
+            @pointerenter=${() => this.#tree("bloom-tree-enter")}
+            @pointerleave=${() => this.#tree("bloom-tree-leave")}
+            @focus=${() => this.#tree("bloom-tree-enter")}
+            @blur=${() => this.#tree("bloom-tree-leave")}
+            @click=${() => this.#tree("bloom-tree-click")}
+          >
+            ${SIDEBAR}
+          </button>
+          <div class="views" role="group" aria-label="View">
+            <button aria-pressed="true">Grid</button>
+            <button aria-pressed="false" @click=${() => this.#show()}>Carousel</button>
+          </div>
         </div>
         <span role="status">${this.#status()}</span>
         <div class="controls">

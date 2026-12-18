@@ -41,17 +41,10 @@ area = "main"
 title = "Bloom"
 entry = "views/gallery/dist/index.html"
 
-[[contributes.views]]
-id = "folders"
-part = "gallery"
-area = "side"
-title = "Folders"
-entry = "views/folders/dist/index.html"
-
-# The folders list stands in for the file tree while Bloom is focused (screen B2).
+# The folder tree is drawn inside the gallery view (FR-6): a peek lies over the grid, which a
+# side view can't do, and today's host can neither hide a side view nor tell it its width.
 [workbench]
-fileTree = "replace"
-layout = ["side:folders", "main:gallery"]
+layout = ["main:gallery"]
 
 # Views call the sidecar through commands until plugin API v0 defines another way.
 [[contributes.commands]]

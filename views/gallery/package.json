@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@lit-labs/virtualizer": "^2.1.1",
+    "@srctool/bloom-folders": "workspace:*",
     "@srctool/bloom-protocol": "workspace:*",
     "@srctool/bloom-shared": "workspace:*",
     "@srctool/bloom-viewer": "workspace:*",

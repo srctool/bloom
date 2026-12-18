@@ -1,33 +1,37 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (C) 2026 Bloom contributors
 
+import type { BloomFolders, JumpDetail } from "@srctool/bloom-folders";
 import type { FilterEvent, IndexChanged, Item, PositionResult } from "@srctool/bloom-protocol";
 /** The gallery view: connects the grid to Croft and the sidecar. */
 import {
   Carousel,
+  clampWidth,
   connectView,
   copyPath,
-  EVERYTHING,
   type FolderState,
   followFolder,
   followTheme,
   GridWindow,
   hostSidecar,
   ItemInfo,
-  onJump,
+  isTreeShortcut,
+  NARROW_PX,
   type Range,
   rename,
+  restoredTree,
   scoped,
   scopedSidecar,
-  sendFilter,
+  TREE_WIDTH,
+  TreeDock,
   thumbLoader,
   trash,
 } from "@srctool/bloom-shared";
-
 import { writeClipboard } from "./clipboard.js";
 import type { GridState, ShownDetail } from "./gallery.js";
 import "./gallery.js";
 import "./menu.js";
+import "@srctool/bloom-folders";
 import "@srctool/bloom-viewer";
 
 /** Where a context menu was asked for; the grid also says on which tile. */
@@ -40,24 +44,141 @@ interface MenuDetail {
 document.body.style.margin = "0";
 document.body.style.background = "var(--camo-color-surface, Canvas)";
 document.body.style.color = "var(--camo-color-on-surface, CanvasText)";
+
+// The folder tree (FR-6) is drawn here, beside the grid, because a peek has to lie over the grid
+// and a view can't draw outside its own frame. Docked it takes a column; peeking it floats.
+const style = document.createElement("style");
+style.textContent = `
+  .frame { position: relative; display: flex; height: 100vh; overflow: hidden; }
+  .main { position: relative; flex: 1; min-width: 0; }
+  .side { flex: none; width: var(--tree-width); min-width: 0; background: var(--camo-color-surface-container-low, Canvas); }
+  .side[hidden], .divider[hidden] { display: none; }
+  .side.peek { position: absolute; z-index: 3; top: var(--peek-top, 40px); bottom: 8px; left: 8px;
+    border: 1px solid var(--camo-color-outline-variant, ButtonBorder); border-radius: 10px;
+    box-shadow: 0 6px 24px rgb(0 0 0 / 0.28); overflow: hidden; }
+  .divider { flex: none; width: 5px; margin: 0 -2px; z-index: 2; cursor: col-resize; touch-action: none; }
+  .divider:hover, .divider.dragging, .divider:focus-visible { background: var(--camo-color-primary, Highlight); opacity: 0.5; outline: none; }
+`;
+document.head.append(style);
+const frame = document.createElement("div");
+frame.className = "frame";
+const side = document.createElement("aside");
+side.className = "side";
+side.hidden = true;
+const tree: BloomFolders = document.createElement("bloom-folders");
+side.append(tree);
+const divider = document.createElement("div");
+divider.className = "divider";
+divider.hidden = true;
+divider.tabIndex = 0;
+divider.setAttribute("role", "separator");
+divider.setAttribute("aria-orientation", "vertical");
+divider.setAttribute("aria-label", "Folder tree width");
+divider.setAttribute("aria-valuemin", String(TREE_WIDTH.min));
+divider.setAttribute("aria-valuemax", String(TREE_WIDTH.max));
+const main = document.createElement("div");
+main.className = "main";
+frame.append(side, divider, main);
+document.body.append(frame);
 const gallery = document.createElement("bloom-gallery");
-document.body.append(gallery);
+main.append(gallery);
 // The carousel lies over the grid, which keeps its place underneath (AC-3).
 const viewer = document.createElement("bloom-viewer");
 viewer.hidden = true;
-document.body.append(viewer);
+main.append(viewer);
 const menu = document.createElement("bloom-menu");
 menu.hidden = true;
 document.body.append(menu);
 
+let treeWidth: number = TREE_WIDTH.start;
+const dock = new TreeDock(
+  { set: (run, ms) => setTimeout(run, ms), clear: (handle) => clearTimeout(handle as number) },
+  () => {
+    side.hidden = !dock.visible;
+    side.classList.toggle("peek", !dock.takesSpace);
+    divider.hidden = !dock.takesSpace;
+    gallery.treeOpen = dock.visible;
+    viewer.treeOpen = dock.visible;
+    if (dock.peeking) {
+      // Under the toolbar, so the toggle stays reachable while the tree is open; the carousel
+      // has its own toggle in its own toolbar.
+      const bar = viewer.hidden ? gallery : viewer;
+      const toggle = bar.shadowRoot?.querySelector(".tree")?.getBoundingClientRect();
+      if (toggle) side.style.setProperty("--peek-top", `${Math.round(toggle.bottom) + 4}px`);
+    }
+  },
+);
+const setWidth = (width: number) => {
+  treeWidth = clampWidth(width);
+  frame.style.setProperty("--tree-width", `${treeWidth}px`);
+  divider.setAttribute("aria-valuenow", String(treeWidth));
+};
+setWidth(treeWidth);
+// The window's own width stands in for the host's side panel, which a view can't measure yet.
+const narrow = matchMedia(`(max-width: ${NARROW_PX - 1}px)`);
+dock.setNarrow(narrow.matches);
+narrow.addEventListener("change", () => dock.setNarrow(narrow.matches));
+
+for (const [event, run] of [
+  ["bloom-tree-enter", () => dock.enter()],
+  ["bloom-tree-leave", () => dock.leave()],
+  ["bloom-tree-click", () => dock.click()],
+] as const) {
+  gallery.addEventListener(event, run);
+  viewer.addEventListener(event, run);
+}
+side.addEventListener("pointerenter", () => dock.enter());
+side.addEventListener("pointerleave", () => dock.leave());
+side.addEventListener("focusin", () => dock.enter());
+side.addEventListener("focusout", () => dock.leave());
+// In the capture phase, so the shortcut and Esc work wherever focus is, the carousel included.
+document.addEventListener(
+  "keydown",
+  (event) => {
+    if (isTreeShortcut(event)) {
+      event.preventDefault();
+      event.stopPropagation();
+      dock.click();
+    } else if (event.key === "Escape" && dock.escape()) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  },
+  true,
+);
+divider.addEventListener("pointerdown", (event) => {
+  divider.setPointerCapture(event.pointerId);
+  divider.classList.add("dragging");
+});
+divider.addEventListener("pointermove", (event) => {
+  if (divider.hasPointerCapture(event.pointerId)) {
+    setWidth(event.clientX - frame.getBoundingClientRect().left);
+  }
+});
+for (const done of ["pointerup", "pointercancel"]) {
+  divider.addEventListener(done, () => divider.classList.remove("dragging"));
+}
+divider.addEventListener("keydown", (event) => {
+  const step = event.key === "ArrowLeft" ? -TREE_WIDTH.step : TREE_WIDTH.step;
+  if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+  event.preventDefault();
+  setWidth(treeWidth + step);
+});
+
 const croft = connectView();
 
-// Collapsed sections and the tile size are the view's state, which the host keeps (FR-5).
-let saved: GridState | undefined;
-croft.handle("lifecycle.saveState", () => ({ state: { ...gallery.remembered } }));
+// Collapsed sections, the tile size, and the tree's docking and width are the view's state,
+// which the host keeps (FR-5, FR-6).
+let saved: (GridState & { tree?: { docked?: boolean; width?: number } }) | undefined;
+croft.handle("lifecycle.saveState", () => ({
+  state: { ...gallery.remembered, tree: { docked: dock.docked, width: treeWidth } },
+}));
 croft.handle("lifecycle.restoreState", (params) => {
-  saved = (params as { state: GridState }).state;
+  saved = (params as { state: typeof saved }).state;
   gallery.restore(saved);
+  const tree = restoredTree(saved?.tree);
+  setWidth(tree.width);
+  dock.restore(tree.docked);
   return null;
 });
 
@@ -80,6 +201,7 @@ croft.ready.then(async ({ theme }) => {
     const name = (answer as { project?: { name?: string } } | null)?.project?.name ?? "";
     gallery.root = name;
     viewer.root = name;
+    tree.root = name;
   }, report);
   const preload = (url: string) => {
     new Image().src = url;
@@ -206,7 +328,7 @@ croft.ready.then(async ({ theme }) => {
   };
 
   // A folder acts as a filter: only it is shown, until another is chosen.
-  await onJump(croft, (folder) => {
+  const choose = (folder: string | undefined) => {
     chosen = folder;
     gallery.scope = folder;
     const open = carousel.position !== undefined;
@@ -222,9 +344,16 @@ croft.ready.then(async ({ theme }) => {
         .then(() => carousel.again())
         .catch(report);
     }
+  };
+  tree.addEventListener("bloom-jump", (event) => {
+    // A peek goes away with the choice; a docked tree stays (FR-6).
+    dock.pick();
+    choose((event as CustomEvent<JumpDetail>).detail.section);
   });
 
   const following = followFolder(croft, whole, (folder, change) => {
+    // The tree lists every folder, whichever one the grid is scoped to.
+    tree.folder = folder;
     if (folder.kind === "failed") {
       gallery.folder = folder;
       return;
@@ -234,10 +363,8 @@ croft.ready.then(async ({ theme }) => {
   });
   gallery.addEventListener("bloom-filter", (event) => {
     const query = (event as CustomEvent<FilterEvent>).detail;
+    tree.query = query;
     following.then((folder) => folder.query(query)).catch(report);
-    sendFilter(croft, query).catch(report);
   });
-  // A reloaded grid starts unfiltered, so the folders list must too.
-  await sendFilter(croft, EVERYTHING);
   await following;
 });
