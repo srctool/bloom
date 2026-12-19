@@ -26,6 +26,17 @@ const MAX_AS_IS: u64 = 3 * 1024 * 1024;
 /// The longer side of a scaled-down image: enough for a large window.
 const PREVIEW_EDGE: u32 = 2560;
 
+/// STOPGAP, remove when Croft v0.3.1 is out: Croft's stream answers a GET without a `Range`
+/// header with only this many bytes, so a picture over it would be cut off (srctool/croft#185).
+/// Larger images are sent as a scaled-down preview instead of the stream address.
+pub const CROFT_STREAM_CHUNK: u64 = 8 * 1024 * 1024;
+
+/// Whether the host's stream would cut this item off (see [`CROFT_STREAM_CHUNK`]). Only images:
+/// a video is read with ranges by the player.
+pub fn cut_by_stream(item: &Item) -> bool {
+    item.kind == MediaKind::Image && item.size > CROFT_STREAM_CHUNK
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MediaParams {
@@ -115,4 +126,29 @@ fn webview_mime(path: &Path) -> Option<&'static str> {
         "svg" => "image/svg+xml",
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn item(kind: MediaKind, size: u64) -> Item {
+        Item {
+            id: bloom_core::index::ItemId::from("x".to_owned()),
+            section: String::new(),
+            name: "a".to_owned(),
+            kind,
+            size,
+            modified: None,
+            path: PathBuf::from("a"),
+        }
+    }
+
+    #[test]
+    fn stopgap_only_images_over_the_chunk_skip_the_stream() {
+        let chunk = CROFT_STREAM_CHUNK;
+        assert!(!cut_by_stream(&item(MediaKind::Image, chunk)));
+        assert!(cut_by_stream(&item(MediaKind::Image, chunk + 1)));
+        assert!(!cut_by_stream(&item(MediaKind::Video, chunk * 50)));
+    }
 }

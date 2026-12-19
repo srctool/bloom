@@ -133,9 +133,14 @@ async fn call(
             let params: MediaParams = read(args)?;
             let id = ItemId::from(params.id);
             let path = state.gallery.in_project(&id)?;
+            let item = state.gallery.item(&id)?;
+            // Stopgap until Croft v0.3.1: its stream would cut a large picture off.
+            if media::cut_by_stream(&item) {
+                return reply(media::inline(item).await?);
+            }
             match media::url(&ctx, &path).await? {
                 Some(streamed) => reply(streamed),
-                None => reply(media::inline(state.gallery.item(&id)?).await?),
+                None => reply(media::inline(item).await?),
             }
         }
         "bloom.info" => {
