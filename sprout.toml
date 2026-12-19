@@ -83,7 +83,10 @@ part = "viewer"
 title = "Bloom: File Information"
 
 [[contributes.openers]]
+id = "media"
 part = "gallery"
+view = "gallery"
+access = "read"
 files = ["image/*", "video/*", "audio/*", "*.heic", "*.cr2", "*.cr3", "*.nef", "*.arw", "*.dng", "*.psd", "*.jxl", "*.exr", "*.mkv", "*.avi", "*.flac", "*.opus"]
 
 [[contributes.systemActions]]
