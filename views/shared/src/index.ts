@@ -64,6 +64,7 @@ export {
   TILE_SIZES,
   tileEdge,
 } from "./layout.js";
+export { locate, openWith, parseFileUri, type Run, reveal } from "./opener.js";
 export { cannotShow, keptByControl, SPEEDS, speeds, togglePlay } from "./playback.js";
 export { scanMessage } from "./scan.js";
 export { type Scoped, type ScopedSidecar, scoped, scopedSidecar } from "./scope.js";

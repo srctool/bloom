@@ -19,11 +19,15 @@ import {
   isInfoShortcut,
   isTreeShortcut,
   KEEP_URLS,
+  locate,
   NARROW_PX,
+  openWith,
   type Played,
+  parseFileUri,
   type Range,
   rename,
   restoredTree,
+  reveal,
   scoped,
   scopedSidecar,
   ThumbCache,
@@ -366,12 +370,14 @@ croft.ready.then(async ({ theme }) => {
     viewer.focus();
   });
 
-  // The context menu and ⌘⌫ (FR-12). Reveal and Open With wait for host methods.
+  // The context menu and ⌘⌫ (FR-12). Reveal and Open With go through the host (0.2.0).
   let target: Item | undefined;
   const offer = (item: Item | undefined, x: number, y: number) => {
     if (!item) return;
     target = item;
     const entries = [
+      { id: "reveal", label: "Reveal" },
+      { id: "with", label: "Open With…" },
       { id: "copy", label: "Copy Path" },
       { id: "rename", label: "Rename…" },
       { id: "trash", label: "Move to Trash…" },
@@ -396,7 +402,9 @@ croft.ready.then(async ({ theme }) => {
   menu.addEventListener("bloom-choose", (event) => {
     if (!target) return;
     const chosen = (event as CustomEvent<string>).detail;
-    if (chosen === "copy") copyPath(croft, target, writeClipboard).catch(report);
+    if (chosen === "reveal") reveal(croft, target).catch(report);
+    else if (chosen === "with") openWith(croft, target).catch(report);
+    else if (chosen === "copy") copyPath(croft, target, writeClipboard).catch(report);
     else if (chosen === "rename") rename(croft, target).catch(report);
     else if (chosen === "trash") toTrash(target);
   });
@@ -466,6 +474,27 @@ croft.ready.then(async ({ theme }) => {
     }
     latest = folder;
     show(change);
+  });
+  // The opener for media files from any sprout's file tree (FR-13): Croft hands over the files'
+  // addresses and the first one opens in the carousel, in the grid's order.
+  croft.handle("openers.handle", async (params) => {
+    const [uri] = (params as { uris?: string[] } | undefined)?.uris ?? [];
+    const file = uri === undefined ? undefined : parseFileUri(uri);
+    if (!file) return { handled: false };
+    const active = (await croft.request("projects.active")) as { project?: { id?: string } } | null;
+    if (active?.project?.id !== file.project) return { handled: false };
+    await following;
+    if (!latest) return { handled: false };
+    const position = await locate(whole, latest.indexId, latest.sections, file);
+    if (position === undefined) return { handled: false };
+    // Every folder is shown again, so the position is the one in the whole index.
+    if (chosen !== undefined) {
+      carousel.close();
+      choose(undefined);
+    }
+    await carousel.open(position);
+    viewer.updateComplete.then(() => viewer.focus());
+    return { handled: true };
   });
   gallery.addEventListener("bloom-filter", (event) => {
     const query = (event as CustomEvent<FilterEvent>).detail;
