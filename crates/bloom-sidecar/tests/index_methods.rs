@@ -464,3 +464,52 @@ async fn fr8_without_streaming_video_and_unreadable_images_say_why() {
         assert!(error.message.contains(words), "{name}: {}", error.message);
     }
 }
+
+/// Noise, so the PNG stays large.
+fn noise(width: u32, height: u32, path: &std::path::Path) {
+    let mut seed = 1u32;
+    image::RgbImage::from_fn(width, height, |_, _| {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        let [r, g, b, _] = seed.to_le_bytes();
+        image::Rgb([r, g, b])
+    })
+    .save(path)
+    .unwrap();
+}
+
+#[tokio::test]
+async fn fr4_stopgap_a_small_image_still_gets_the_host_stream_with_streaming() {
+    let dir = tempfile::tempdir().unwrap();
+    image::RgbImage::new(3, 2)
+        .save(dir.path().join("a.png"))
+        .unwrap();
+    let mut host = ready(config(&dir)).await;
+    let id = open(&mut host, "").await;
+    let params = json!({ "indexId": id, "from": 0, "count": 100 });
+    let page = result("ItemsResult", host.execute("bloom.items", params).await);
+
+    let args = json!({ "id": id_of(&page, "a.png") });
+    let media = result("MediaResult", host.execute("bloom.media", args).await);
+    assert_eq!(media["url"], json!("http://127.0.0.1:1/s/1"));
+}
+
+#[tokio::test]
+async fn fr4_stopgap_an_image_over_the_streams_chunk_gets_a_preview_not_the_stream() {
+    let dir = tempfile::tempdir().unwrap();
+    // 3000 x 1500 noise is about 13 MB, over Croft's 8 MiB chunk (srctool/croft#185).
+    noise(3000, 1500, &dir.path().join("big.png"));
+    assert!(std::fs::metadata(dir.path().join("big.png")).unwrap().len() > 8 * 1024 * 1024);
+    let mut host = ready(config(&dir)).await;
+    let id = open(&mut host, "").await;
+    let params = json!({ "indexId": id, "from": 0, "count": 100 });
+    let page = result("ItemsResult", host.execute("bloom.items", params).await);
+
+    let args = json!({ "id": id_of(&page, "big.png") });
+    let media = result("MediaResult", host.execute("bloom.media", args).await);
+    let sent = data_bytes(media["url"].as_str().unwrap(), "image/webp");
+    let preview = image::load_from_memory(&sent).unwrap();
+    assert_eq!((preview.width(), preview.height()), (2560, 1280));
+    assert!(host.streamed.is_empty(), "the stream was never asked for");
+}
