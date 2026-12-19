@@ -45,6 +45,8 @@ entry = "views/gallery/dist/index.html"
 # side view can't do, and today's host can neither hide a side view nor tell it its width.
 [workbench]
 layout = ["main:gallery"]
+# Bloom draws its folder tree inside the gallery view, so Croft's tree duplicates it.
+fileTree = "hide"
 
 # Views call the sidecar through commands until plugin API v0 defines another way.
 [[contributes.commands]]
