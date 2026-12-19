@@ -60,8 +60,8 @@ importers:
         specifier: workspace:*
         version: link:../../protocol
       '@srctool/sprout':
-        specifier: https://github.com/srctool/croft/releases/download/v0.2.0/srctool-sprout-0.2.0.tgz
-        version: https://github.com/srctool/croft/releases/download/v0.2.0/srctool-sprout-0.2.0.tgz
+        specifier: https://github.com/srctool/croft/releases/download/v0.3.0/srctool-sprout-0.3.0.tgz
+        version: https://github.com/srctool/croft/releases/download/v0.3.0/srctool-sprout-0.3.0.tgz
       lit:
         specifier: ^3.3.3
         version: 3.3.3
@@ -256,9 +256,9 @@ packages:
   '@rolldown/pluginutils@1.1.1':
     resolution: {integrity: sha512-glFIJDvLNDtJhT9qrMFWLPbvS+skxgt4L0K8Ei2YtnhPysAJnsI7nyxSJxKj4ADeKX0OLjC4ntRkwpLOoS3rwA==}
 
-  '@srctool/sprout@https://github.com/srctool/croft/releases/download/v0.2.0/srctool-sprout-0.2.0.tgz':
-    resolution: {tarball: https://github.com/srctool/croft/releases/download/v0.2.0/srctool-sprout-0.2.0.tgz}
-    version: 0.2.0
+  '@srctool/sprout@https://github.com/srctool/croft/releases/download/v0.3.0/srctool-sprout-0.3.0.tgz':
+    resolution: {tarball: https://github.com/srctool/croft/releases/download/v0.3.0/srctool-sprout-0.3.0.tgz}
+    version: 0.3.0
 
   '@types/node@26.6.11':
     resolution: {integrity: sha512-uUyQ2XLEz+EXh34lmS3GhKrkqn/8FU7KUiKRpk347At2bmnMVWss45yz8b4FG/tUtmV1tV/+TVkITItPROyeeQ==}
@@ -682,7 +682,7 @@ snapshots:
 
   '@rolldown/pluginutils@1.1.1': {}
 
-  '@srctool/sprout@https://github.com/srctool/croft/releases/download/v0.2.0/srctool-sprout-0.2.0.tgz': {}
+  '@srctool/sprout@https://github.com/srctool/croft/releases/download/v0.3.0/srctool-sprout-0.3.0.tgz': {}
 
   '@types/node@26.6.11':
     dependencies:

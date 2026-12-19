@@ -232,3 +232,6 @@ One line per state change; `Ruling:` lines record decisions taken while building
 
 - 2026-12-20 — #81 the scan screen fills the main panel (branch `feat/m1-81-scan-full`): while a folder is first scanned the grid is not drawn at all, so the loading state is alone between the header and the path bar; the grid is drawn when the first scan ends, as before (#69 B). Not seen in a real window.
 - Ruling: the cause is taken from the code, not seen: the grid was only `hidden`, and the loading state shared the column with it; removing the grid from the page makes the cause irrelevant — cost if wrong: if the half panel came from elsewhere (the `.scan` box or the host frame), it needs a look in Croft 0.3.0 dev mode.
+
+- 2026-12-20 — #85 Bloom moves to Croft v0.3.0 (branch `feat/m1-85-sdk-v03`): `api = "^0.3"` in `sprout.toml` and `bloom_core::API`, `croft-protocol` and `srctool-sprout` at tag `v0.3.0`, `@srctool/sprout` from the `v0.3.0` release, CI's `sprout-cli` and the README's CLI and dev assets at `v0.3.0`. Nothing in the views or the sidecar needed a change: build, tests and `sprout validate` (with the v0.3.0 CLI) pass, and `[workbench] fileTree` still validates. Not run against a real 0.3.0 host.
+- Ruling: `api = "^0.3"` — under 1.0, `^0.2` doesn't match a 0.3 host (as for 0.2) — cost if wrong: Bloom doesn't install on a 0.2 host.

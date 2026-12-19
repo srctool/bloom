@@ -66,7 +66,7 @@ Croft's git model applies to every sprout; the wording follows `srctool/croft`'s
 |---|---|
 | Rust checks | `cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace` |
 | TypeScript | `pnpm install`, `pnpm lint`, `pnpm -r build`, `pnpm -r test` |
-| Manifest | `pnpm -r build`, then `sprout validate .` (Croft `v0.2.0`'s `sprout-cli`) |
+| Manifest | `pnpm -r build`, then `sprout validate .` (Croft `v0.3.0`'s `sprout-cli`) |
 | Benchmarks | `pnpm gen:large`, then `cargo bench -p bloom-core` |
 | Sync the design docs | `scripts/sync-design-docs.py --src <vault>/projects/bloom` (or set `$BLOOM_DESIGN_DOCS`) |
 | Check they're current | `scripts/sync-design-docs.py --check` |
@@ -87,4 +87,4 @@ Before reporting a task done, all checks pass; report real output, failures incl
 |---|---|
 | Milestone | **M1 Gallery** — plan in `plans/M1.md` (approved 2026-12-07); M0 done 2026-12-07 |
 | Next | M1-11 rest: the opener (needs Croft); #13 and #14 need a real host; video tiles have no first frame or length yet; #9 and #10 still need measurements on an idle machine with a visible window |
-| Croft | plugin API 0.2 is out (tag `v0.2.0`): the sidecar is on `srctool-sprout`; the views get `@srctool/sprout` and the fake host when M1 needs them |
+| Croft | plugin API 0.3 is out (tag `v0.3.0`): the sidecar is on `srctool-sprout`; the views get `@srctool/sprout` and the fake host when M1 needs them |

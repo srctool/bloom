@@ -26,9 +26,9 @@ Bloom is [Croft](https://github.com/srctool/croft)'s media sprout. It opens any 
 ## Running the views in Croft's fake host
 
 ```bash
-cargo install --locked --git https://github.com/srctool/croft --tag v0.2.0 sprout-cli
+cargo install --locked --git https://github.com/srctool/croft --tag v0.3.0 sprout-cli
 mkdir -p ~/.croft-dev-assets
-curl -L https://github.com/srctool/croft/releases/download/v0.2.0/sprout-dev-assets-0.2.0.tgz | tar xz -C ~/.croft-dev-assets
+curl -L https://github.com/srctool/croft/releases/download/v0.3.0/sprout-dev-assets-0.3.0.tgz | tar xz -C ~/.croft-dev-assets
 pnpm install && pnpm -r build
 mkdir -p bin && cargo build -p bloom-sidecar && cp target/debug/bloom-sidecar bin/
 BLOOM_DEV_PROJECT="$PWD/tests/fixtures/media" sprout dev --browser . --assets ~/.croft-dev-assets
