@@ -39,19 +39,12 @@ export class ThumbCache {
   }
 
   /**
-   * What to show for an item: its thumbnail at this size, else one of the nearest other size
-   * (soft, but better than a blank tile), else `undefined` while none has come.
+   * What to show for an item: its thumbnail at exactly this size, even one marked stale (a
+   * rewritten file keeps its old picture until the new one comes), else `undefined`. A thumbnail
+   * of another size never stands in: it would show soft and then sharpen (#76).
    */
   best(id: string, size: number): string | null | undefined {
-    const own = this.#held.get(key(id, size));
-    if (own) return own.url;
-    for (let away = 1; away <= 5; away++) {
-      for (const step of [size - away, size + away]) {
-        const other = this.#held.get(key(id, step));
-        if (other?.url) return other.url;
-      }
-    }
-    return undefined;
+    return this.#held.get(key(id, size))?.url;
   }
 
   set(id: string, size: number, url: string | null): void {
