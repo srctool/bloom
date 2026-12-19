@@ -47,6 +47,9 @@ export interface ViewerItem {
   kind: "image" | "video" | "audio";
   /** The folder below the project. */
   section?: string;
+  /** Known from the index; gives the loading state the picture's shape. */
+  width?: number;
+  height?: number;
 }
 
 interface Picture {
@@ -135,12 +138,18 @@ export class BloomViewer extends LitElement {
       overflow: hidden;
       touch-action: none;
     }
-    .stage img.soon {
-      position: static;
-      width: 100%;
-      height: 100%;
-      object-fit: contain;
-      transform: none;
+    .stage img {
+      border-radius: var(--camo-shape-medium, 8px);
+    }
+    .loading {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      max-width: 80%;
+      max-height: 80%;
+      translate: -50% -50%;
+      border-radius: var(--camo-shape-medium, 8px);
+      background: var(--camo-color-surface-container, ButtonFace);
     }
     .stage img {
       position: absolute;
@@ -557,12 +566,19 @@ export class BloomViewer extends LitElement {
   }
 
   #picture() {
-    const { picture, item, media, thumb } = this;
+    const { picture, item, media } = this;
     const zoom = this.#zoom;
     const failed = this.broken || (media && "error" in media);
-    // Stepping shows the next item at once, soft, and sharpens when its file is here.
-    if (thumb && item?.kind === "image" && !failed && (!picture || picture.url !== this.#url)) {
-      return html`<img class="soon" src=${thumb} alt=${item.name} draggable="false" />`;
+    // Until the file is here a quiet placeholder of the picture's shape stands in, and the sharp
+    // picture replaces it in one step: no soft thumbnail that sharpens (#76).
+    if (item?.kind === "image" && !failed && (!picture || picture.url !== this.#url)) {
+      const shape = item.width && item.height ? `${item.width} / ${item.height}` : "4 / 3";
+      return html`<div
+        class="loading"
+        role="progressbar"
+        aria-label="Loading ${item.name}"
+        style="aspect-ratio:${shape};width:min(80%, 70vh)"
+      ></div>`;
     }
     if (picture && zoom) {
       return html`<img

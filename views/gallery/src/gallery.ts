@@ -189,6 +189,7 @@ export class BloomGallery extends LitElement {
       flex: none;
       min-width: 0;
       overflow: hidden;
+      border-radius: var(--camo-shape-small, 6px);
       background: var(--camo-color-surface-container, ButtonFace);
       cursor: default;
     }

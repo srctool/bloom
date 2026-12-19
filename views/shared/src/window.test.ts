@@ -80,14 +80,14 @@ test("FR-4 scrolling cancels the old request and asks only for what's missing", 
   );
 });
 
-test("FR-4 a new size asks for the thumbnails again, keeping the old until then", async () => {
+test("FR-4 a new size asks for the thumbnails again, showing none of the old size meanwhile", async () => {
   const { grid, requests } = fakes();
   grid.open("1");
   await grid.show([0], [], 1);
   requests[0]?.show("i0", "data:small");
   await grid.show([0], [], 5);
   assert.deepEqual(requests[1]?.ids, ["i0"]);
-  assert.equal(grid.thumb("i0"), "data:small");
+  assert.equal(grid.thumb("i0"), undefined, "a loading tile, not a soft one");
   requests[1]?.show("i0", "data:large");
   assert.equal(grid.thumb("i0"), "data:large");
 });
@@ -177,10 +177,15 @@ test("#69 C two windows on one cache share what either has loaded", () => {
   assert.equal(b.thumb("x"), "data:x");
 });
 
-test("#69 C another size of the same file stands in until the right one arrives", () => {
+test("#76 a thumbnail of another size never stands in: the tile waits for the sharp one", async () => {
   const cache = new ThumbCache();
+  const idle: ThumbLoader = { load: async () => ({ cancel: async () => {} }) };
+  const sidecar = fakeSidecar({ "bloom.items": () => ({ items: [] }) });
+  const grid = new GridWindow(sidecar, idle, () => {}, cache);
+  grid.open("1");
   cache.set("a", 2, "data:small");
-  assert.equal(cache.best("a", 4), "data:small");
-  assert.equal(cache.fresh("a", 4), undefined, "but it is still to be asked for");
-  assert.equal(cache.best("b", 4), undefined);
+  await grid.show([], [], 4);
+  assert.equal(grid.thumb("a"), undefined, "no soft stand-in at the other size");
+  await grid.show([], [], 2);
+  assert.equal(grid.thumb("a"), "data:small");
 });
