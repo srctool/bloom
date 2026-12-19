@@ -125,9 +125,6 @@ export class BloomGallery extends LitElement {
       width: 90px;
       accent-color: var(--camo-color-primary, AccentColor);
     }
-    lit-virtualizer[hidden] {
-      display: none;
-    }
     .scan {
       flex: 1;
       display: grid;
@@ -546,7 +543,7 @@ export class BloomGallery extends LitElement {
     ></bloom-pathbar>`;
   }
 
-  /** The loading screen, in place of the grid until the first scan ends (#69 B). */
+  /** The loading screen, in place of the grid until the first scan ends (#69 B). The grid isn't drawn meanwhile: a hidden one could keep its own display and take half the panel (#81). */
   #scanning() {
     const message = scanMessage(this.folder, this.#loaded);
     if (message === undefined) return nothing;
@@ -675,9 +672,9 @@ export class BloomGallery extends LitElement {
           }}
         />
       </header>
-      ${this.#scanning()}
-      <lit-virtualizer
-        ?hidden=${scanMessage(this.folder, this.#loaded) !== undefined}
+      ${
+        scanMessage(this.folder, this.#loaded) === undefined
+          ? html`<lit-virtualizer
         scroller
         role="grid"
         aria-label="Images and videos"
@@ -690,7 +687,9 @@ export class BloomGallery extends LitElement {
           this.#visible = [event.first, event.last];
           this.#report();
         }}
-      ></lit-virtualizer>
+      ></lit-virtualizer>`
+          : this.#scanning()
+      }
       ${this.#pathbar()}`;
   }
 }
