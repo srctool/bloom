@@ -203,3 +203,56 @@ async fn fr4_thumbnails_are_made_when_the_host_names_no_cache_folder() {
     let thumbs = collect(&mut host, asked["streamId"].as_str().unwrap()).await;
     assert!(thumbs[&ids["img0.png"]]["webp"].is_string());
 }
+
+/// NFR-1 and NFR-5 over the 10,000-image folder (`pnpm gen:large`, or `$BLOOM_BENCH_DIR`): from
+/// asking for the first screen to its first and its last thumbnail. Ignored: it needs the folder
+/// and an idle machine to mean anything, and it only prints. Run it as
+/// `/usr/bin/time -l cargo test -p bloom-sidecar --release --test thumb_methods -- --ignored --nocapture`
+/// to read the peak memory too (the test host and the sidecar share one process, so it is an
+/// upper bound).
+#[tokio::test]
+#[ignore = "needs the large folder; prints timings"]
+async fn nfr1_first_thumbnails_of_the_large_folder() {
+    let large = std::env::var_os("BLOOM_BENCH_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| {
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/large")
+        });
+    assert!(large.is_dir(), "run `pnpm gen:large` first: {large:?}");
+    let mut host = ready(Config {
+        project: Some(large),
+    })
+    .await;
+    let opening = std::time::Instant::now();
+    let open = host.execute("bloom.open", json!({ "root": "" })).await;
+    let index = open.outcome.unwrap()["indexId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    host.wait_for(|p| p["done"] == json!(true)).await;
+    let walked = opening.elapsed();
+    let items = host
+        .execute(
+            "bloom.items",
+            json!({ "indexId": index, "from": 0, "count": 60 }),
+        )
+        .await;
+    let ids: Vec<String> = items.outcome.unwrap()["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["id"].as_str().unwrap().to_owned())
+        .collect();
+    let refs: Vec<&String> = ids.iter().collect();
+    host.events.clear();
+    let asked = std::time::Instant::now();
+    let stream = request(&mut host, &index, &refs, 3).await;
+    host.wait_for(|p| p["streamId"] == json!(stream)).await;
+    let first = asked.elapsed();
+    host.wait_for(|p| p["streamId"] == json!(stream) && p["done"] == json!(true))
+        .await;
+    println!(
+        "walk {walked:.1?}; first thumbnail {first:.1?} after asking (NFR-1: 500 ms); all 60 {:.1?}",
+        asked.elapsed()
+    );
+}
