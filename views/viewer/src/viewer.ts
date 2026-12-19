@@ -17,7 +17,6 @@ import {
   type Range,
   type StripEntry,
   scrollFor,
-  speeds,
   togglePlay,
   type Zoom,
   zoomed,
@@ -25,6 +24,7 @@ import {
 import { css, html, LitElement, nothing, type PropertyValues } from "lit";
 import { keyed } from "lit/directives/keyed.js";
 import { repeat } from "lit/directives/repeat.js";
+import "./controls.js";
 import "./info.js";
 import "./pathbar.js";
 import {
@@ -80,6 +80,8 @@ export class BloomViewer extends LitElement {
     loop: { state: true },
     speed: { state: true },
     played: { state: true },
+    player: { state: true },
+    fullscreen: { state: true },
   };
 
   static override styles = [
@@ -162,6 +164,14 @@ export class BloomViewer extends LitElement {
       width: 100%;
       height: 100%;
       object-fit: contain;
+    }
+    bloom-controls {
+      position: absolute;
+      left: 50%;
+      bottom: 12px;
+      z-index: 3;
+      width: min(720px, calc(100% - 200px));
+      translate: -50% 0;
     }
     .message {
       position: absolute;
@@ -284,6 +294,9 @@ export class BloomViewer extends LitElement {
   /** Loop and speed stay as chosen from one video to the next. */
   declare private loop: boolean;
   declare private speed: number;
+  /** The `<video>` on screen, which the control bar drives. */
+  declare private player: HTMLVideoElement | undefined;
+  declare private fullscreen: boolean;
   /** The video on screen, once the player knows its size and length. */
   declare private played: (Played & { url: string }) | undefined;
 
@@ -323,6 +336,8 @@ export class BloomViewer extends LitElement {
     this.notice = "";
     this.loop = false;
     this.speed = 1;
+    this.player = undefined;
+    this.fullscreen = false;
     this.played = undefined;
     this.addEventListener("keydown", (event) => this.#keydown(event));
   }
@@ -331,7 +346,12 @@ export class BloomViewer extends LitElement {
     super.connectedCallback();
     // Focusable, to take the keys. Not in the constructor: an element may not add attributes there.
     this.tabIndex = -1;
+    document.addEventListener("fullscreenchange", this.#fullChanged);
   }
+
+  readonly #fullChanged = () => {
+    this.fullscreen = document.fullscreenElement !== null;
+  };
 
   override firstUpdated() {
     for (const each of this.renderRoot.querySelectorAll(".stage, .strip")) {
@@ -340,6 +360,8 @@ export class BloomViewer extends LitElement {
   }
 
   override updated(changed: PropertyValues) {
+    const player = this.#video ?? undefined;
+    if (player !== this.player) this.player = player;
     if (changed.has("position") || changed.has("total")) this.#follow();
     if (changed.has("played") || changed.has("item") || changed.has("media")) {
       // The panel lives outside this view: tell it what the player measured for this file.
@@ -367,6 +389,7 @@ export class BloomViewer extends LitElement {
   }
 
   override disconnectedCallback() {
+    document.removeEventListener("fullscreenchange", this.#fullChanged);
     this.#resize.disconnect();
     clearTimeout(this.#timer);
     super.disconnectedCallback();
@@ -459,7 +482,7 @@ export class BloomViewer extends LitElement {
 
   /** A double click fits the picture to the window, as 0 does; the buttons for it are gone (#69 A6). */
   #fit = (event: MouseEvent) => {
-    if ((event.target as Element).closest("button, video")) return;
+    if ((event.target as Element).closest("button, video, bloom-controls")) return;
     this.view = undefined;
   };
 
@@ -531,14 +554,13 @@ export class BloomViewer extends LitElement {
     this.#drag = { x: event.clientX, y: event.clientY };
   }
 
-  /** The webview's own controls give play, pause, scrubbing and volume; loop and speed are ours. */
+  /** The webview's own controls are off: `bloom-controls` is the one bar for all of them (FR-9). */
   #player(url: string, name: string) {
     return keyed(
       url,
       html`<video
         src=${url}
         aria-label=${name}
-        controls
         playsinline
         preload="auto"
         .loop=${this.loop}
@@ -553,6 +575,7 @@ export class BloomViewer extends LitElement {
           const { videoWidth: width, videoHeight: height, duration } = video;
           this.played = { url, width, height, durationMs: duration * 1000 };
         }}
+        @click=${(event: Event) => togglePlay(event.target as HTMLVideoElement)}
         @loadeddata=${this.#arrived}
         @canplay=${this.#arrived}
         @playing=${this.#arrived}
@@ -604,30 +627,25 @@ export class BloomViewer extends LitElement {
     return nothing;
   }
 
-  #videoTools() {
-    return html`<label>
-        <input
-          type="checkbox"
-          .checked=${this.loop}
-          @change=${(event: Event) => {
-            this.loop = (event.target as HTMLInputElement).checked;
-          }}
-        />
-        Loop
-      </label>
-      <label>
-        Speed
-        <select
-          @change=${(event: Event) => {
-            this.speed = Number((event.target as HTMLSelectElement).value);
-          }}
-        >
-          ${speeds(this.speed).map(
-            (speed) =>
-              html`<option value=${speed} .selected=${speed === this.speed}>${speed}×</option>`,
-          )}
-        </select>
-      </label>`;
+  /** The single control bar over the video's lower edge (FR-9). */
+  #controls() {
+    if (this.item?.kind !== "video" || !this.#url) return nothing;
+    return html`<bloom-controls
+      .video=${this.player}
+      .loop=${this.loop}
+      .speed=${this.speed}
+      .full=${this.fullscreen}
+      @bloom-loop=${(event: CustomEvent<boolean>) => {
+        this.loop = event.detail;
+      }}
+      @bloom-speed=${(event: CustomEvent<number>) => {
+        this.speed = event.detail;
+      }}
+      @bloom-fullscreen=${() => this.#fullScreen()}
+      @bloom-notice=${(event: CustomEvent<string>) => {
+        this.notice = event.detail;
+      }}
+    ></bloom-controls>`;
   }
 
   override render() {
@@ -665,7 +683,6 @@ export class BloomViewer extends LitElement {
           </button>
         </div>
         <span class="notice" role="status">${this.notice}</span>
-        ${this.item?.kind === "video" ? this.#videoTools() : nothing}
         <button
           class=${this.infoPeeking ? "icon tab" : "icon"}
           data-toggle="info"
@@ -702,6 +719,7 @@ export class BloomViewer extends LitElement {
       >
         ${this.#picture()}
         ${this.slow ? html`<div class="spinner" role="progressbar" aria-label="Loading"></div>` : nothing}
+        ${this.#controls()}
         <div class="side previous">
         <button
           class="step"

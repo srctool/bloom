@@ -4,7 +4,18 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { cannotShow, keptByControl, SPEEDS, speeds, togglePlay } from "./playback.js";
+import {
+  canFloat,
+  cannotShow,
+  clock,
+  keptByControl,
+  SPEEDS,
+  scrubFraction,
+  scrubTime,
+  speeds,
+  togglePlay,
+  volumeLevel,
+} from "./playback.js";
 
 function player(paused: boolean, ended = false) {
   const calls: string[] = [];
@@ -66,4 +77,41 @@ test("FR-9 Space and Enter play or pause, except on a control that uses them", (
   ] as const) {
     assert.equal(keptByControl(key, tag), kept, `${key} on ${tag}`);
   }
+});
+
+test("FR-9 times show as a player shows them", () => {
+  assert.equal(clock(7.9), "0:07");
+  assert.equal(clock(723), "12:03");
+  assert.equal(clock(3723), "1:02:03");
+  assert.equal(clock(Number.NaN), "0:00");
+  assert.equal(clock(-4), "0:00");
+});
+
+test("FR-9 the scrub bar maps to time and back, and is safe before the length is known", () => {
+  assert.equal(scrubTime(0.5, 120), 60);
+  assert.equal(scrubTime(2, 120), 120);
+  assert.equal(scrubTime(0.5, Number.NaN), 0);
+  assert.equal(scrubTime(0.5, Number.POSITIVE_INFINITY), 0);
+  assert.equal(scrubFraction(30, 120), 0.25);
+  assert.equal(scrubFraction(300, 120), 1);
+  assert.equal(scrubFraction(5, 0), 0);
+});
+
+test("FR-9 the volume button shows muted at zero or when muted", () => {
+  assert.equal(volumeLevel(1, true), "muted");
+  assert.equal(volumeLevel(0, false), "muted");
+  assert.equal(volumeLevel(0.3, false), "low");
+  assert.equal(volumeLevel(0.8, false), "high");
+});
+
+test("FR-9 picture in picture is offered only where the webview can do it", () => {
+  const video = { requestPictureInPicture: () => {} };
+  assert.equal(canFloat({ pictureInPictureEnabled: true }, video), true);
+  assert.equal(canFloat({ pictureInPictureEnabled: false }, video), false);
+  assert.equal(canFloat({}, video), false);
+  assert.equal(canFloat({ pictureInPictureEnabled: true }, {}), false);
+  assert.equal(
+    canFloat({ pictureInPictureEnabled: true }, { ...video, disablePictureInPicture: true }),
+    false,
+  );
 });
