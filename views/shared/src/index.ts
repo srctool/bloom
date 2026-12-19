@@ -73,7 +73,18 @@ export {
   tileEdge,
 } from "./layout.js";
 export { locate, openWith, parseFileUri, type Run, reveal } from "./opener.js";
-export { cannotShow, keptByControl, SPEEDS, speeds, togglePlay } from "./playback.js";
+export {
+  canFloat,
+  cannotShow,
+  clock,
+  keptByControl,
+  SPEEDS,
+  scrubFraction,
+  scrubTime,
+  speeds,
+  togglePlay,
+  volumeLevel,
+} from "./playback.js";
 export { scanMessage } from "./scan.js";
 export { type Scoped, type ScopedSidecar, scoped, scopedSidecar } from "./scope.js";
 export { fakeSidecar, type Host, hostSidecar, type Sidecar } from "./sidecar.js";
