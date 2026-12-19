@@ -24,6 +24,7 @@ import {
   positionsIn,
   type Row,
   rowOf,
+  SHOWS,
   scanMessage,
   stepSize,
   TILE_SIZES,
@@ -436,6 +437,11 @@ export class BloomGallery extends LitElement {
     this.dispatchEvent(new CustomEvent("bloom-state"));
   }
 
+  /** The carousel's "Show" choice: the same filter as the grid's (#13). */
+  show(filter: FilterEvent["filter"]) {
+    this.#filter({ filter });
+  }
+
   #filter(change: Partial<FilterEvent>) {
     clearTimeout(this.#typing);
     // Changing something else must not lose a name still waiting for the typing pause.
@@ -637,13 +643,7 @@ export class BloomGallery extends LitElement {
         </div>
         <span class="status" role="status">${this.#status()}</span>
         <div class="group" role="group" aria-label="Show">
-          ${(
-            [
-              ["all", "All"],
-              ["images", "Images"],
-              ["videos", "Videos"],
-            ] as const
-          ).map(
+          ${SHOWS.map(
             ([value, label]) =>
               html`<button
                 aria-pressed=${this.query.filter === value}

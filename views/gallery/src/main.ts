@@ -518,8 +518,13 @@ croft.ready.then(async ({ theme }) => {
     viewer.updateComplete.then(() => viewer.focus());
     return { handled: true };
   });
+  // The carousel's "Show" is the grid's: one filter, so switching views keeps it (#13).
+  viewer.addEventListener("bloom-show", (event) => {
+    gallery.show((event as CustomEvent<FilterEvent["filter"]>).detail);
+  });
   gallery.addEventListener("bloom-filter", (event) => {
     const query = (event as CustomEvent<FilterEvent>).detail;
+    viewer.query = query;
     tree.query = query;
     following.then((folder) => folder.query(query)).catch(report);
   });

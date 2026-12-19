@@ -32,7 +32,9 @@ export {
   EVERYTHING,
   emptyMessage,
   FILTER_TOPIC,
+  type FilterEvent,
   onFilter,
+  SHOWS,
   sendFilter,
 } from "./filter.js";
 export {
