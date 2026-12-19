@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { emptyMessage, FILTER_TOPIC, onFilter, sendFilter } from "./filter.js";
+import { emptyMessage, FILTER_TOPIC, onFilter, SHOWS, sendFilter } from "./filter.js";
 
 function fakeHost() {
   let listener: ((params: unknown) => void) | undefined;
@@ -51,4 +51,11 @@ test("FR-7 an empty result says whether a filter is why", () => {
   assert.equal(emptyMessage({ filter: "all", nameFilter: "" }), nothing);
   assert.equal(emptyMessage({ filter: "videos", nameFilter: "" }), "Nothing matches the filter.");
   assert.equal(emptyMessage({ filter: "all", nameFilter: "x" }), "Nothing matches the filter.");
+});
+
+test("FR-8 the carousel offers the grid's choices, one list for both", () => {
+  assert.deepEqual(
+    SHOWS.map(([value]) => value),
+    ["all", "images", "videos"],
+  );
 });

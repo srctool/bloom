@@ -35,13 +35,14 @@ function fakes(names: string[]) {
   const thumbs: ThumbLoader = {
     load: async () => ({ cancel: async () => {} }),
   };
+  const preloaded: string[] = [];
   const carousel = new Carousel(
     sidecar,
     thumbs,
-    () => {},
+    (id) => preloaded.push(id),
     () => {},
   );
-  return { names, carousel };
+  return { names, carousel, preloaded };
 }
 
 const shown = (carousel: Carousel) => [carousel.position, carousel.item?.id];
@@ -151,4 +152,50 @@ test("FR-11 when the shown file is removed the carousel stays where it was", asy
   await carousel.folder("1", 2, []);
   assert.equal(carousel.position, 1);
   assert.equal(carousel.item?.id, "c");
+});
+
+test("FR-8 a new filter keeps the shown file and the arrows step only through what is left", async () => {
+  const { names, carousel } = fakes(["a", "b", "c", "d", "e"]);
+  await carousel.folder("1", 5);
+  await carousel.open(3);
+  assert.deepEqual(shown(carousel), [3, "d"]);
+  // Another filter: an index of only b, d and e.
+  names.splice(0, names.length, "b", "d", "e");
+  await carousel.folder("2", 3);
+  assert.deepEqual(shown(carousel), [1, "d"], "d is followed to its place in the filtered order");
+  await carousel.step(1);
+  assert.deepEqual(shown(carousel), [2, "e"]);
+  await carousel.step(1);
+  assert.deepEqual(shown(carousel), [2, "e"], "there is no item past the filtered end");
+  await carousel.step(-2);
+  assert.deepEqual(shown(carousel), [0, "b"], "and a is never visited");
+});
+
+test("FR-8 a filter that drops the shown file stays near it; one that leaves nothing closes", async () => {
+  const { names, carousel } = fakes(["a", "b", "c"]);
+  await carousel.folder("1", 3);
+  await carousel.open(1);
+  names.splice(0, names.length, "a", "c");
+  await carousel.folder("2", 2);
+  assert.deepEqual(shown(carousel), [1, "c"]);
+  names.splice(0, names.length);
+  await carousel.folder("3", 0);
+  assert.equal(carousel.position, undefined);
+});
+
+test("NFR-4 after a filter the neighbours in the filtered order are loaded ahead, not the dropped ones", async () => {
+  const { names, carousel, preloaded } = fakes(["a", "b", "c", "d", "e", "f"]);
+  await carousel.folder("1", 6);
+  await carousel.open(0);
+  preloaded.length = 0;
+  names.splice(0, names.length, "a", "d", "f");
+  await carousel.folder("2", 3);
+  // d was already held from before the filter; f is new to the neighbours and is loaded ahead.
+  assert.ok(preloaded.includes("f"), "the next ones are ready");
+  assert.ok(
+    !preloaded.includes("b") && !preloaded.includes("c"),
+    "the dropped ones are not fetched",
+  );
+  await carousel.step(1);
+  assert.deepEqual(carousel.media, { url: "u:d" }, "so the step shows at once");
 });

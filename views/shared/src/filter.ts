@@ -7,6 +7,8 @@
  */
 import type { FilterEvent } from "@srctool/bloom-protocol";
 
+export type { FilterEvent };
+
 import { type EventHost, subscribe } from "./events.js";
 import type { Host } from "./sidecar.js";
 
@@ -14,6 +16,13 @@ import type { Host } from "./sidecar.js";
 export const FILTER_TOPIC = "srctool.bloom.filter";
 
 export const EVERYTHING: FilterEvent = { filter: "all", nameFilter: "" };
+
+/** The "Show" choices in the grid's toolbar and the carousel's, one list for both (#13). */
+export const SHOWS = [
+  ["all", "All"],
+  ["images", "Images"],
+  ["videos", "Videos"],
+] as const;
 
 const FILTERS: readonly string[] = ["all", "images", "videos", "audio"];
 

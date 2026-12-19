@@ -8,6 +8,8 @@
  */
 import {
   cannotShow,
+  EVERYTHING,
+  type FilterEvent,
   fitted,
   inView,
   keptByControl,
@@ -15,6 +17,7 @@ import {
   type Played,
   panned,
   type Range,
+  SHOWS,
   type StripEntry,
   scrollFor,
   togglePlay,
@@ -79,6 +82,7 @@ export class BloomViewer extends LitElement {
     notice: { state: true },
     loop: { state: true },
     speed: { state: true },
+    query: { attribute: false },
     played: { state: true },
     player: { state: true },
     fullscreen: { state: true },
@@ -294,6 +298,8 @@ export class BloomViewer extends LitElement {
   /** Loop and speed stay as chosen from one video to the next. */
   declare private loop: boolean;
   declare private speed: number;
+  /** The filter shared with the grid, shown here as the same "Show" choice (#13). */
+  declare query: FilterEvent;
   /** The `<video>` on screen, which the control bar drives. */
   declare private player: HTMLVideoElement | undefined;
   declare private fullscreen: boolean;
@@ -337,6 +343,7 @@ export class BloomViewer extends LitElement {
     this.loop = false;
     this.speed = 1;
     this.player = undefined;
+    this.query = EVERYTHING;
     this.fullscreen = false;
     this.played = undefined;
     this.addEventListener("keydown", (event) => this.#keydown(event));
@@ -683,6 +690,17 @@ export class BloomViewer extends LitElement {
           </button>
         </div>
         <span class="notice" role="status">${this.notice}</span>
+        <div class="group" role="group" aria-label="Show">
+          ${SHOWS.map(
+            ([value, label]) =>
+              html`<button
+                aria-pressed=${this.query.filter === value}
+                @click=${() => this.#emit("bloom-show", value)}
+              >
+                ${label}
+              </button>`,
+          )}
+        </div>
         <button
           class=${this.infoPeeking ? "icon tab" : "icon"}
           data-toggle="info"
