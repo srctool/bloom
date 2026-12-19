@@ -42,6 +42,14 @@ export {
   followFolder,
   PROGRESS_TOPIC,
 } from "./folder.js";
+export {
+  type Address,
+  FRAMES_AT_ONCE,
+  type Frame,
+  type Grab,
+  KEEP_FRAMES,
+  VideoFrames,
+} from "./frames.js";
 export { bytes, duration, type Info, ItemInfo, infoRows, type Played } from "./info.js";
 export {
   folderName,
