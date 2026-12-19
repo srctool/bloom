@@ -13,9 +13,11 @@ import type { FilterEvent, Item } from "@srctool/bloom-protocol";
 import {
   columnsFor,
   type Direction,
+  duration,
   EVERYTHING,
   emptyMessage,
   type FolderState,
+  type Frame,
   flatLayout,
   folderName,
   move,
@@ -243,6 +245,8 @@ export class BloomGallery extends LitElement {
   declare private selected: number | undefined;
   declare private columns: number;
   tiles: Tiles | undefined;
+  /** First frames and lengths of the videos on screen (FR-4). */
+  frames: { get(id: string): Frame | undefined } | undefined;
 
   #rows: Row[] = [];
   #visible: [number, number] = [0, 0];
@@ -481,7 +485,9 @@ export class BloomGallery extends LitElement {
 
   #tile(position: number) {
     const item = this.tiles?.item(position);
-    const url = item && this.tiles?.thumb(item.id);
+    const frame = item?.kind === "video" ? this.frames?.get(item.id) : undefined;
+    const url = (item && this.tiles?.thumb(item.id)) || frame?.url;
+    const length = item?.kind === "video" ? (item.durationMs ?? frame?.durationMs) : undefined;
     const label = item
       ? `${item.name}, ${folderName(item.section)}, ${formatSize(item.size)}`
       : "Loading";
@@ -512,7 +518,11 @@ export class BloomGallery extends LitElement {
             ? FILE
             : nothing
       }
-      ${item?.kind === "video" ? html`<span class="badge">▶</span>` : nothing}
+      ${
+        item?.kind === "video"
+          ? html`<span class="badge">▶${length === undefined ? "" : ` ${duration(length)}`}</span>`
+          : nothing
+      }
       ${item?.kind === "audio" ? html`<span class="badge">♪</span>` : nothing}
     </div>`;
   }

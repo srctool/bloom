@@ -35,10 +35,12 @@ import {
   TreeDock,
   thumbLoader,
   trash,
+  VideoFrames,
 } from "@srctool/bloom-shared";
 import { writeClipboard } from "./clipboard.js";
 import type { GridState, ShownDetail } from "./gallery.js";
 import "./gallery.js";
+import { grabFrame } from "./grab.js";
 import "./menu.js";
 import "@srctool/bloom-folders";
 import "@srctool/bloom-viewer";
@@ -281,8 +283,28 @@ croft.ready.then(async ({ theme }) => {
   const cache = new ThumbCache();
   const grid = new GridWindow(sidecar, thumbs, () => gallery.refresh(), cache);
   gallery.tiles = grid;
+  // First frames and lengths of the videos on screen, a few at a time (Q6). The host's stream
+  // address is asked for only for those.
+  const frames = new VideoFrames(
+    async (id) => {
+      try {
+        return ((await sidecar.call("bloom.media", { id })) as { url?: string }).url;
+      } catch {
+        return undefined;
+      }
+    },
+    grabFrame,
+    () => gallery.refresh(),
+  );
+  gallery.frames = frames;
   gallery.addEventListener("bloom-shown", (event) => {
     const { visible, margin, size } = (event as CustomEvent<ShownDetail>).detail;
+    frames.want(
+      visible.flatMap((position) => {
+        const item = grid.item(position);
+        return item?.kind === "video" ? [item.id] : [];
+      }),
+    );
     grid.show(visible, margin, size).catch((error: unknown) => console.error(error));
   });
 
