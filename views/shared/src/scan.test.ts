@@ -33,3 +33,18 @@ test("#69 B after the first scan a walk again does not bring the screen back", (
   assert.equal(scanMessage(walking(7), true), undefined);
   assert.equal(scanMessage(undefined, true), undefined);
 });
+
+test("#81 the loading screen takes the place of the grid, so the grid shows exactly when there is no message", () => {
+  // The view draws the grid only when `scanMessage` is undefined, never both side by side.
+  const states: [FolderState | undefined, boolean][] = [
+    [undefined, false],
+    [walking(0), false],
+    [walking(1), false],
+    [{ kind: "ready", total: 1, sections: [], indexId: "i" }, false],
+    [{ kind: "failed", message: "x" }, false],
+    [walking(3), true],
+  ];
+  const grids = states.map(([folder, loaded]) => scanMessage(folder, loaded) === undefined);
+  assert.deepEqual(grids, [false, false, false, true, true, true]);
+  assert.equal(scanMessage(walking(1), false), "Scanning… 1 found");
+});
