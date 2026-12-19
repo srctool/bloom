@@ -201,8 +201,8 @@ dependencies = [
 
 [[package]]
 name = "croft-protocol"
-version = "0.2.0"
-source = "git+https://github.com/srctool/croft?tag=v0.2.0#c161630042299c5c68e56614c24e5be1eb9f4e84"
+version = "0.3.0"
+source = "git+https://github.com/srctool/croft?tag=v0.3.0#9a6a357932125067e1535a0b19fa11d192d5a6ca"
 dependencies = [
  "bytes",
  "semver",
@@ -1030,8 +1030,8 @@ checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 
 [[package]]
 name = "srctool-sprout"
-version = "0.2.0"
-source = "git+https://github.com/srctool/croft?tag=v0.2.0#c161630042299c5c68e56614c24e5be1eb9f4e84"
+version = "0.3.0"
+source = "git+https://github.com/srctool/croft?tag=v0.3.0#9a6a357932125067e1535a0b19fa11d192d5a6ca"
 dependencies = [
  "croft-protocol",
  "futures-util",
