@@ -579,3 +579,59 @@ pub fn plan_unprobed(extension: &str, is_video: bool, caps: &Caps) -> Option<Dec
             mime: (*kind).to_owned(),
         })
 }
+
+/// What a remux copies: the streams to map (by index in the file) and where to start.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Remux<'a> {
+    pub path: &'a Path,
+    /// Seconds into the file; `None` or zero starts at the beginning.
+    pub start: Option<f64>,
+    pub video: u32,
+    pub audio: Option<u32>,
+}
+
+/// The arguments that copy the chosen streams into fragmented MP4 on stdout (FR-16).
+///
+/// `-ss` comes before `-i` so FFmpeg seeks in the container instead of reading up to the time.
+/// `frag_keyframe+empty_moov+default_base_moof` is what lets Media Source Extensions take the
+/// output while FFmpeg is still writing it. Subtitles and data streams are left out: text
+/// subtitles are served as WebVTT (M2-7) and the rest can't go into a fragmented MP4 as is.
+#[must_use]
+pub fn remux_args(remux: &Remux<'_>) -> Vec<String> {
+    let mut args: Vec<String> = ["-v", "error", "-nostdin"]
+        .iter()
+        .map(|arg| (*arg).to_owned())
+        .collect();
+    if let Some(start) = remux
+        .start
+        .filter(|start| start.is_finite() && *start > 0.0)
+    {
+        args.push("-ss".into());
+        args.push(format!("{start:.3}"));
+    }
+    args.push("-i".into());
+    args.push(remux.path.to_string_lossy().into_owned());
+    args.push("-map".into());
+    args.push(format!("0:{}", remux.video));
+    if let Some(audio) = remux.audio {
+        args.push("-map".into());
+        args.push(format!("0:{audio}"));
+    }
+    for arg in [
+        "-c",
+        "copy",
+        "-sn",
+        "-dn",
+        "-movflags",
+        "frag_keyframe+empty_moov+default_base_moof",
+        "-f",
+        "mp4",
+        "pipe:1",
+    ] {
+        args.push(arg.into());
+    }
+    args
+}
+
+/// Cap on what a client may ask for as a start time, so `-ss 1e308` isn't passed on.
+pub const MAX_START_SECONDS: f64 = 86_400.0 * 7.0;

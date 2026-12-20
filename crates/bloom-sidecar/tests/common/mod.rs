@@ -8,7 +8,8 @@
 #![allow(dead_code)] // each test binary uses its own part
 #![allow(clippy::unwrap_used)]
 
-use std::time::Duration;
+use std::collections::{HashMap, VecDeque};
+use std::time::{Duration, Instant};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -20,8 +21,18 @@ use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use srctool_sprout::{Exit, SproutError};
 use tokio::io::{DuplexStream, ReadHalf, WriteHalf, duplex, split};
+use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 use tokio_util::codec::{FramedRead, FramedWrite};
+
+/// What a scripted FFmpeg does: prints `chunks` and `stderr`, then ends with `exit`, or keeps
+/// running (until killed) when `exit` is `None`.
+#[derive(Clone, Default)]
+pub struct Script {
+    pub chunks: Vec<Vec<u8>>,
+    pub stderr: String,
+    pub exit: Option<i64>,
+}
 
 pub struct Host {
     input: FramedRead<ReadHalf<DuplexStream>, MessageCodec>,
@@ -54,6 +65,23 @@ pub struct Host {
     pub output_first: bool,
     /// The command and arguments of every `process.spawn` the sidecar asked for.
     pub spawned: Vec<(String, Vec<String>)>,
+    /// What each `ffmpeg` the sidecar starts does, in order.
+    pub ffmpeg: VecDeque<Script>,
+    /// Runs the real `ffmpeg` on this device instead of a script.
+    pub real_ffmpeg: bool,
+    /// A device with no `ffmpeg` on `PATH`.
+    pub ffmpeg_missing: bool,
+    /// The calls that start and stop programs and streams, in the order they came.
+    pub log: Vec<String>,
+    /// What was written to each stream, and the streams that were closed.
+    pub streams: HashMap<String, Vec<u8>>,
+    pub closed: Vec<String>,
+    /// Per FFmpeg start: when it was asked for and when its first bytes reached a stream.
+    pub timings: Vec<(Instant, Option<Instant>)>,
+    live: mpsc::UnboundedReceiver<Message>,
+    live_tx: mpsc::UnboundedSender<Message>,
+    killers: HashMap<String, oneshot::Sender<()>>,
+    scripted: HashMap<String, bool>,
 }
 
 impl Host {
@@ -63,10 +91,20 @@ impl Host {
 
     /// The next message; events are recorded and answered on the way.
     async fn next(&mut self) -> Message {
-        let next = tokio::time::timeout(Duration::from_secs(10), self.input.next())
-            .await
-            .expect("the sidecar answers in time");
-        let message = next.expect("open").expect("framing").expect("message");
+        let message = loop {
+            let live = self.live.try_recv().ok();
+            if let Some(message) = live {
+                self.send(message).await;
+                continue;
+            }
+            tokio::select! {
+                next = tokio::time::timeout(Duration::from_secs(10), self.input.next()) => {
+                    let next = next.expect("the sidecar answers in time");
+                    break next.expect("open").expect("framing").expect("message");
+                }
+                Some(message) = self.live.recv() => self.send(message).await,
+            }
+        };
         if let Message::Request(request) = &message
             && self.unserved.contains(&request.method.as_str())
         {
@@ -127,6 +165,64 @@ impl Host {
             self.spawn(request.clone()).await;
         }
         if let Message::Request(request) = &message
+            && request.method == "streams.open"
+        {
+            let id = format!("st{}", self.streams.len() + 1);
+            self.streams.insert(id.clone(), Vec::new());
+            self.log.push(format!("open {id}"));
+            let answer = request.clone().ok(json!({ "streamId": id }));
+            self.send(Message::Response(answer)).await;
+        }
+        if let Message::Request(request) = &message
+            && request.method == "streams.write"
+        {
+            let params = request.params.clone().unwrap();
+            let id = params["streamId"].as_str().unwrap().to_owned();
+            let bytes = STANDARD.decode(params["data"].as_str().unwrap()).unwrap();
+            if let Some(timing) = self.timings.last_mut()
+                && timing.1.is_none()
+            {
+                timing.1 = Some(Instant::now());
+            }
+            self.streams.entry(id).or_default().extend(bytes);
+            let answer = request.clone().ok(Value::Null);
+            self.send(Message::Response(answer)).await;
+        }
+        if let Message::Request(request) = &message
+            && request.method == "streams.close"
+        {
+            let id = request.params.clone().unwrap()["streamId"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            self.log.push(format!("close {id}"));
+            self.closed.push(id);
+            let answer = request.clone().ok(Value::Null);
+            self.send(Message::Response(answer)).await;
+        }
+        if let Message::Request(request) = &message
+            && request.method == "process.kill"
+        {
+            let id = request.params.clone().unwrap()["processId"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            self.log.push(format!("kill {id}"));
+            if let Some(kill) = self.killers.remove(&id) {
+                let _ = kill.send(());
+            }
+            // A scripted program that is still running ends with the signal.
+            if self.scripted.remove(&id) == Some(true) {
+                let exit = Notification::new(
+                    "process.exit",
+                    Some(json!({ "processId": id, "signal": "kill" })),
+                );
+                self.send(Message::Notification(exit)).await;
+            }
+            let answer = request.clone().ok(Value::Null);
+            self.send(Message::Response(answer)).await;
+        }
+        if let Message::Request(request) = &message
             && request.method == "fs.watch"
         {
             let uri = request.params.clone().unwrap()["uri"].clone();
@@ -165,7 +261,16 @@ impl Host {
             .iter()
             .map(|arg| arg.as_str().unwrap().to_owned())
             .collect();
-        self.spawned.push((command.clone(), args));
+        self.spawned.push((command.clone(), args.clone()));
+        if command == "ffmpeg" && self.ffmpeg_missing {
+            let answer = request.err(RpcError::new(ErrorCode::NotFound));
+            self.send(Message::Response(answer)).await;
+            return;
+        }
+        if command == "ffmpeg" {
+            self.spawn_ffmpeg(request, args).await;
+            return;
+        }
         let Some(json) = self.ffprobe.clone().filter(|_| command == "ffprobe") else {
             let answer = request.err(RpcError::new(ErrorCode::NotFound));
             self.send(Message::Response(answer)).await;
@@ -205,6 +310,105 @@ impl Host {
             self.send(Message::Response(answer)).await;
             for notice in notices {
                 self.send(Message::Notification(notice)).await;
+            }
+        }
+    }
+
+    /// Answers `process.spawn` for `ffmpeg`: a script or the real program.
+    async fn spawn_ffmpeg(&mut self, request: Request, args: Vec<String>) {
+        let id = format!("pr{}", self.spawned.len());
+        self.log.push(format!("spawn {id}"));
+        self.timings.push((Instant::now(), None));
+        if self.real_ffmpeg {
+            let mut child = tokio::process::Command::new("ffmpeg")
+                .args(&args)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped())
+                .kill_on_drop(true)
+                .spawn()
+                .expect("ffmpeg starts");
+            let (kill, killed) = oneshot::channel();
+            self.killers.insert(id.clone(), kill);
+            let tx = self.live_tx.clone();
+            let mut stdout = child.stdout.take().unwrap();
+            let mut stderr = child.stderr.take().unwrap();
+            let pid = id.clone();
+            tokio::spawn(async move {
+                use tokio::io::AsyncReadExt;
+                let out = |stream: &str, bytes: &[u8]| {
+                    Message::Notification(Notification::new(
+                        "process.output",
+                        Some(json!({
+                            "processId": pid, "stream": stream, "encoding": "base64",
+                            "data": STANDARD.encode(bytes),
+                        })),
+                    ))
+                };
+                let mut buffer = vec![0u8; 16 * 1024];
+                let mut errors = vec![0u8; 4096];
+                let mut killed = killed;
+                let mut signal = None;
+                loop {
+                    tokio::select! {
+                        read = stdout.read(&mut buffer) => match read {
+                            Ok(0) | Err(_) => break,
+                            Ok(n) => { let _ = tx.send(out("stdout", &buffer[..n])); }
+                        },
+                        read = stderr.read(&mut errors) => {
+                            if let Ok(n) = read && n > 0 { let _ = tx.send(out("stderr", &errors[..n])); }
+                        },
+                        _ = &mut killed => { signal = Some("kill"); let _ = child.kill().await; break; }
+                    }
+                }
+                let code = child.wait().await.ok().and_then(|status| status.code());
+                let mut exit = json!({ "processId": pid });
+                match (signal, code) {
+                    (None, Some(code)) => exit["code"] = json!(code),
+                    _ => exit["signal"] = json!("kill"),
+                }
+                let _ = tx.send(Message::Notification(Notification::new(
+                    "process.exit",
+                    Some(exit),
+                )));
+            });
+            let answer = request.ok(json!({ "processId": id }));
+            self.send(Message::Response(answer)).await;
+            return;
+        }
+        let script = self.ffmpeg.pop_front().unwrap_or_default();
+        let answer = request.ok(json!({ "processId": id }));
+        self.send(Message::Response(answer)).await;
+        for chunk in &script.chunks {
+            let output = Notification::new(
+                "process.output",
+                Some(json!({
+                    "processId": id, "stream": "stdout", "encoding": "base64",
+                    "data": STANDARD.encode(chunk),
+                })),
+            );
+            self.send(Message::Notification(output)).await;
+        }
+        if !script.stderr.is_empty() {
+            let output = Notification::new(
+                "process.output",
+                Some(json!({
+                    "processId": id, "stream": "stderr", "encoding": "base64",
+                    "data": STANDARD.encode(&script.stderr),
+                })),
+            );
+            self.send(Message::Notification(output)).await;
+        }
+        match script.exit {
+            Some(code) => {
+                let exit = Notification::new(
+                    "process.exit",
+                    Some(json!({ "processId": id, "code": code })),
+                );
+                self.send(Message::Notification(exit)).await;
+            }
+            None => {
+                self.scripted.insert(id, true);
             }
         }
     }
@@ -253,6 +457,7 @@ impl Host {
 }
 
 pub fn start(config: Config) -> (Host, JoinHandle<Result<Exit, SproutError>>) {
+    let (live_tx, live) = mpsc::unbounded_channel();
     let (host_io, sidecar_io) = duplex(1024 * 1024);
     let (read, write) = split(sidecar_io);
     let task = tokio::spawn(bloom_sidecar::sprout(config).serve(read, write));
@@ -275,6 +480,17 @@ pub fn start(config: Config) -> (Host, JoinHandle<Result<Exit, SproutError>>) {
         ffprobe_stderr: String::new(),
         output_first: false,
         spawned: Vec::new(),
+        ffmpeg: VecDeque::new(),
+        real_ffmpeg: false,
+        ffmpeg_missing: false,
+        log: Vec::new(),
+        streams: HashMap::new(),
+        closed: Vec::new(),
+        timings: Vec::new(),
+        live,
+        live_tx,
+        killers: HashMap::new(),
+        scripted: HashMap::new(),
     };
     (host, task)
 }

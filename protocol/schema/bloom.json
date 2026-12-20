@@ -442,7 +442,7 @@
           "$ref": "#/definitions/PlayCaps"
         },
         "at": {
-          "description": "Where to start, in seconds. The direct plan doesn't use it.",
+          "description": "Where to start, in seconds. The direct plan doesn't use it; a remux starts there.",
           "type": "number",
           "minimum": 0
         },
@@ -494,6 +494,59 @@
         }
       }
     },
+    "SeekParams": {
+      "type": "object",
+      "required": ["playId", "at"],
+      "additionalProperties": false,
+      "properties": {
+        "playId": { "type": "string", "minLength": 1 },
+        "at": {
+          "description": "Seconds into the file.",
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "SeekResult": {
+      "type": "object",
+      "required": ["streamId"],
+      "additionalProperties": false,
+      "properties": {
+        "streamId": {
+          "description": "A new stream from that time; the old one is closed.",
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "StopParams": {
+      "type": "object",
+      "required": ["playId"],
+      "additionalProperties": false,
+      "properties": {
+        "playId": { "type": "string", "minLength": 1 }
+      }
+    },
+    "PlayState": {
+      "description": "Published as `bloom.play.state`. `starting` when FFmpeg is asked for, `playing` at the first bytes, `ended` when it finished, `failed` with `error` when it didn't. A play stopped or sought by the viewer reports nothing.",
+      "type": "object",
+      "required": ["playId", "state"],
+      "additionalProperties": false,
+      "properties": {
+        "playId": { "type": "string", "minLength": 1 },
+        "state": { "enum": ["starting", "playing", "stalled", "ended", "failed"] },
+        "quality": { "enum": ["source", "1080p", "720p"] },
+        "error": {
+          "type": "object",
+          "required": ["code", "message"],
+          "additionalProperties": false,
+          "properties": {
+            "code": { "const": "bloom-ffmpeg-failed" },
+            "message": { "description": "The last lines FFmpeg said.", "type": "string" }
+          }
+        }
+      }
+    },
     "PlayResult": {
       "type": "object",
       "required": ["playId", "plan", "mime", "tracks"],
@@ -508,6 +561,11 @@
         },
         "url": {
           "description": "The host's streaming URL; present for the direct plan.",
+          "type": "string",
+          "minLength": 1
+        },
+        "streamId": {
+          "description": "The host stream a remux is written to, as fragmented MP4; present for the remux plan.",
           "type": "string",
           "minLength": 1
         },

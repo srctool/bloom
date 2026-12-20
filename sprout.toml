@@ -113,6 +113,16 @@ id = "bloom.play"
 part = "viewer"
 title = "Bloom: Play"
 
+[[contributes.commands]]
+id = "bloom.play.seek"
+part = "viewer"
+title = "Bloom: Seek"
+
+[[contributes.commands]]
+id = "bloom.play.stop"
+part = "viewer"
+title = "Bloom: Stop"
+
 [[contributes.openers]]
 id = "media"
 part = "gallery"

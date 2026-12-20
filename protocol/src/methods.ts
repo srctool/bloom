@@ -134,9 +134,30 @@ export interface PlayResult {
   plan: PlayPlan;
   /** Present for the direct plan. */
   url?: string;
+  /** Present for the remux plan: fragmented MP4, pulled with `streams.read`. */
+  streamId?: string;
   mime: string;
   durationMs?: number;
   tracks: { audio: AudioTrack[]; subtitles: SubtitleTrack[] };
+}
+export interface SeekParams {
+  playId: string;
+  /** Seconds into the file. */
+  at: number;
+}
+export interface SeekResult {
+  /** A new stream from that time; the old one is closed. */
+  streamId: string;
+}
+export interface StopParams {
+  playId: string;
+}
+/** Published as `bloom.play.state` (topic `srctool.bloom.play.state`). */
+export interface PlayState {
+  playId: string;
+  state: "starting" | "playing" | "stalled" | "ended" | "failed";
+  quality?: "source" | "1080p" | "720p";
+  error?: { code: "bloom-ffmpeg-failed"; message: string };
 }
 export interface InfoParams {
   id: string;
