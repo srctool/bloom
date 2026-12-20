@@ -65,3 +65,57 @@ export async function switchTo(host: Host, layoutId: string, handoff: Handoff): 
   if (handoff.scope !== undefined) params.scope = handoff.scope;
   await host.request("workbench.setLayout", { layoutId, params });
 }
+
+/** What a switch to a layout changes in the view that takes over. */
+export interface Plan {
+  scope: string | undefined;
+  query: FilterEvent;
+  /** The folder to show differs: positions mean something else, so what was shown is dropped. */
+  scopeChanged: boolean;
+  /** The filter differs: another index is opened. */
+  queryChanged: boolean;
+}
+
+/**
+ * Bloom's own switches always carry the filter, and the folder with it (`undefined` is every
+ * folder); one the host's picker made carries nothing, so the view keeps what it had (#104).
+ */
+export function planHandoff(
+  now: { scope: string | undefined; query: FilterEvent },
+  handoff: Handoff,
+): Plan {
+  if (handoff.query === undefined) {
+    return { ...now, scopeChanged: false, queryChanged: false };
+  }
+  return {
+    scope: handoff.scope,
+    query: handoff.query,
+    scopeChanged: handoff.scope !== now.scope,
+    queryChanged: !sameQuery(handoff.query, now.query),
+  };
+}
+
+/**
+ * `workbench.layoutChanged` can arrive before the view has finished starting, when the host loads
+ * its frame for the first time because of that very switch: keeps the last one until the view is
+ * ready for it, so the folder handed over isn't lost (#104).
+ */
+export class LayoutEvents {
+  #pending: unknown;
+  #handler: ((params: unknown) => void) | undefined;
+
+  push(params: unknown): void {
+    if (this.#handler) this.#handler(params);
+    else this.#pending = params;
+  }
+
+  /** From now on events go straight to `handler`; the one that came first is delivered now. */
+  ready(handler: (params: unknown) => void): boolean {
+    this.#handler = handler;
+    const pending = this.#pending;
+    this.#pending = undefined;
+    if (pending === undefined) return false;
+    handler(pending);
+    return true;
+  }
+}

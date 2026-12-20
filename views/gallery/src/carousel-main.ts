@@ -23,15 +23,16 @@ import {
   INFO_WIDTH,
   ItemInfo,
   isInfoShortcut,
+  LayoutEvents,
   openWith,
   type Played,
   Preloader,
+  planHandoff,
   type Range,
   readLayout,
   rename,
   restoredTree,
   reveal,
-  sameQuery,
   scoped,
   scopedSidecar,
   switchTo,
@@ -103,6 +104,8 @@ document.addEventListener(
 );
 
 const croft = connectView();
+const layoutEvents = new LayoutEvents();
+croft.onNotification("workbench.layoutChanged", (params) => layoutEvents.push(params));
 
 // The info panel's docking and width are this view's state, which the host keeps (FR-10).
 croft.handle("lifecycle.saveState", () => ({
@@ -281,30 +284,32 @@ croft.ready.then(async ({ theme }) => {
     show(change);
   });
 
-  /** Another filter or folder: the old index's positions mean nothing, so nothing is shown from it. */
-  const restart = () => {
-    latest = undefined;
+  /** The positions of what was shown mean nothing now: drop them, and wait for the new ones. */
+  const drop = () => {
     shown = "";
     carousel.close();
     carousel.reset();
   };
   const take = (handoff: Handoff) => {
+    const plan = planHandoff({ scope, query }, handoff);
     active = true;
     wantOpen = handoff.id;
-    if (handoff.scope !== scope) {
-      scope = handoff.scope;
-      restart();
-    }
-    if (handoff.query && !sameQuery(handoff.query, query)) {
-      query = handoff.query;
+    if (plan.scopeChanged || plan.queryChanged) drop();
+    scope = plan.scope;
+    if (plan.queryChanged) {
+      // Another index: nothing of the old one is shown, and the new one tells when it is there.
+      query = plan.query;
       viewer.query = query;
-      restart();
+      latest = undefined;
       following.then((folder) => folder.query(query)).catch(report);
       return;
     }
+    // The same index with another folder (or the same one): scope it and show it now, there is
+    // no folder update coming that would do it (#104).
     show();
   };
-  croft.onNotification("workbench.layoutChanged", (params) => {
+  // Registered at the start (below), so a switch that loads this page isn't missed.
+  const onLayout = (params: unknown) => {
     const layout = readLayout(params);
     if (!layout) return;
     if (layout.layoutId === CAROUSEL) take(layout.handoff);
@@ -314,7 +319,7 @@ croft.ready.then(async ({ theme }) => {
       wantOpen = undefined;
       carousel.close();
     }
-  });
+  };
   // The "Show" choice here is the grid's too: it travels back with the switch (#13).
   viewer.addEventListener("bloom-show", (event) => {
     query = { ...query, filter: (event as CustomEvent<FilterEvent["filter"]>).detail };
@@ -323,7 +328,12 @@ croft.ready.then(async ({ theme }) => {
     following.then((folder) => folder.query(query)).catch(report);
   });
 
-  // Opened by the host's own switcher there is no handoff: start on the first item.
+  // A switch that came while this page was starting is taken first; opened by the host's own
+  // switcher there is none, so start from the layout the host says is showing.
+  if (layoutEvents.ready(onLayout)) {
+    await following;
+    return;
+  }
   try {
     const current = (await croft.request("workbench.current")) as { layoutId?: string } | null;
     if (current?.layoutId === CAROUSEL) take({});
