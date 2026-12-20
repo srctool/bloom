@@ -332,3 +332,61 @@ fn fr16_real_ffprobe_reads_a_generated_file_and_its_output_makes_a_plan() {
     // MPEG-4 Part 2 isn't played by any webview: converted.
     assert_eq!(plan(&probe, &webkit()).unwrap().plan, Plan::Transcode);
 }
+
+mod remux {
+    use bloom_core::play::{Remux, remux_args};
+    use std::path::Path;
+
+    fn args(start: Option<f64>, audio: Option<u32>) -> Vec<String> {
+        remux_args(&Remux {
+            path: Path::new("/v/a b.mkv"),
+            start,
+            video: 0,
+            audio,
+        })
+    }
+
+    #[test]
+    fn fr16_remux_copies_into_fragmented_mp4_on_stdout() {
+        let expected = [
+            "-v",
+            "error",
+            "-nostdin",
+            "-i",
+            "/v/a b.mkv",
+            "-map",
+            "0:0",
+            "-map",
+            "0:1",
+            "-c",
+            "copy",
+            "-sn",
+            "-dn",
+            "-movflags",
+            "frag_keyframe+empty_moov+default_base_moof",
+            "-f",
+            "mp4",
+            "pipe:1",
+        ];
+        assert_eq!(args(None, Some(1)), expected);
+        // zero, negative and not-a-number starts mean the beginning
+        assert_eq!(args(Some(0.0), Some(1)), expected);
+        assert_eq!(args(Some(-3.0), Some(1)), expected);
+        assert_eq!(args(Some(f64::NAN), Some(1)), expected);
+    }
+
+    #[test]
+    fn fr16_seek_puts_ss_before_the_input() {
+        let got = args(Some(61.25), Some(1));
+        let ss = got.iter().position(|a| a == "-ss").unwrap();
+        let input = got.iter().position(|a| a == "-i").unwrap();
+        assert_eq!(got[ss + 1], "61.250");
+        assert!(ss < input, "-ss must come before -i: {got:?}");
+    }
+
+    #[test]
+    fn fr16_video_only_files_map_one_stream() {
+        let got = args(None, None);
+        assert_eq!(got.iter().filter(|a| *a == "-map").count(), 1);
+    }
+}

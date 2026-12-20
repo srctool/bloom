@@ -15,6 +15,7 @@ mod media;
 mod play;
 mod process;
 mod project;
+mod remux;
 mod thumbs;
 
 pub use thumbs::project_folder;
@@ -35,7 +36,7 @@ use bloom_core::walk::MediaKind;
 use gallery::Gallery;
 use info::InfoParams;
 use media::MediaParams;
-use play::{PlayParams, Player};
+use play::{PlayParams, Player, SeekParams, StopParams};
 use process::Processes;
 use thumbs::{CancelParams, Thumbs, ThumbsParams};
 
@@ -49,6 +50,8 @@ pub const COMMANDS: &[&str] = &[
     "bloom.media",
     "bloom.info",
     "bloom.play",
+    "bloom.play.seek",
+    "bloom.play.stop",
 ];
 
 /// What the sidecar is started with.
@@ -71,7 +74,7 @@ pub fn sprout(config: Config) -> Sprout {
         processes: Processes::default(),
     });
     let (changed, rescan) = (state.clone(), state.clone());
-    let (output, exit) = (state.clone(), state.clone());
+    let (output, exit, hidden) = (state.clone(), state.clone(), state.clone());
     let mut sprout = Sprout::new();
     for &method in COMMANDS {
         let state = state.clone();
@@ -95,6 +98,11 @@ pub fn sprout(config: Config) -> Sprout {
         .notification("process.exit", move |_, params: Value| {
             let state = exit.clone();
             async move { state.processes.exit(&params) }
+        })
+        // The window is hidden: nothing is watching a play, so no FFmpeg keeps running for it.
+        .notification("lifecycle.hidden", move |ctx, _: Value| {
+            let state = hidden.clone();
+            async move { state.player.stop_all(&ctx, &state.processes).await }
         })
         // The host lost track: anything may be different.
         .notification("fs.rescan", move |_, _: Value| {
@@ -187,6 +195,19 @@ async fn call(
                     .play(&state.processes, &ctx, item, path, params)
                     .await?,
             )
+        }
+        "bloom.play.seek" => reply(
+            state
+                .player
+                .seek(&state.processes, &ctx, read::<SeekParams>(args)?)
+                .await?,
+        ),
+        "bloom.play.stop" => {
+            state
+                .player
+                .stop(&state.processes, &ctx, read::<StopParams>(args)?)
+                .await?;
+            reply(serde_json::Map::new())
         }
         other => Err(RpcError::with_message(
             ErrorCode::MethodNotFound,
