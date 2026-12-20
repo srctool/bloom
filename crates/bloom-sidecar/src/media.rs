@@ -49,6 +49,12 @@ pub struct MediaResult {
     url: String,
 }
 
+impl MediaResult {
+    pub fn into_url(self) -> String {
+        self.url
+    }
+}
+
 pub async fn active_project(ctx: &Context) -> Result<String, RpcError> {
     let active: Value = ctx.client.call("projects.active", &json!({})).await?;
     let project = active["project"]["id"]

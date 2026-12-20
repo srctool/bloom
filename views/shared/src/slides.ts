@@ -6,8 +6,9 @@
  * grid's order, and their streaming addresses, with the neighbouring images preloaded so the
  * next step is quick (NFR-4).
  */
-import type { Item, MediaResult } from "@srctool/bloom-protocol";
+import type { Item, MediaResult, PlayCaps, PlayResult } from "@srctool/bloom-protocol";
 
+import { webviewCaps } from "./caps.js";
 import { type HostImages, PENDING_MS } from "./hostimages.js";
 import type { Sidecar } from "./sidecar.js";
 
@@ -40,6 +41,8 @@ export class MediaUrls {
   /** Croft's image cache; without it, or when it can't help, `bloom.media` answers. */
   #images: HostImages | undefined;
   #pendingMs: number;
+  /** What this webview plays, for a video's plan; none outside a page. */
+  #caps: () => PlayCaps | undefined;
   /** Pictures the host is still making, so they aren't asked for twice. */
   #waiting = new Map<string, () => void>();
   /** Oldest first. */
@@ -54,7 +57,9 @@ export class MediaUrls {
     keep?: (ids: string[]) => void,
     images?: HostImages,
     pendingMs = PENDING_MS,
+    caps: () => PlayCaps | undefined = webviewCaps,
   ) {
+    this.#caps = caps;
     this.#inRange = keep;
     this.#images = images;
     this.#pendingMs = pendingMs;
@@ -137,10 +142,31 @@ export class MediaUrls {
   }
 
   async #fromSidecar(item: Item): Promise<void> {
+    const caps = item.kind === "video" ? this.#caps() : undefined;
+    if (caps) {
+      await this.#played(item, caps);
+      return;
+    }
     try {
       const { url } = (await this.#sidecar.call("bloom.media", { id: item.id })) as MediaResult;
       this.#keep(item.id, { url });
       if (item.kind === "image") this.#preload(item.id, url);
+    } catch (error) {
+      this.#keep(item.id, { error: error instanceof Error ? error.message : String(error) });
+    }
+  }
+
+  /** A video goes through `bloom.play`, which probes it: the plan says how it reaches the player. */
+  async #played(item: Item, caps: PlayCaps): Promise<void> {
+    try {
+      const played = (await this.#sidecar.call("bloom.play", { id: item.id, caps })) as PlayResult;
+      if (played.plan === "direct" && played.url) {
+        this.#keep(item.id, { url: played.url });
+        return;
+      }
+      // The converted stream is M2-3's; until then the viewer says what is missing.
+      const how = played.plan === "remux" ? "repacking" : "converting";
+      this.#keep(item.id, { error: `This video needs ${how} to play, which Bloom can't do yet.` });
     } catch (error) {
       this.#keep(item.id, { error: error instanceof Error ? error.message : String(error) });
     }

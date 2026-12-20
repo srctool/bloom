@@ -12,6 +12,8 @@
 mod gallery;
 mod info;
 mod media;
+mod play;
+mod process;
 mod project;
 mod thumbs;
 
@@ -29,9 +31,12 @@ use serde_json::Value;
 use srctool_sprout::{Context, Sprout};
 
 use bloom_core::index::ItemId;
+use bloom_core::walk::MediaKind;
 use gallery::Gallery;
 use info::InfoParams;
 use media::MediaParams;
+use play::{PlayParams, Player};
+use process::Processes;
 use thumbs::{CancelParams, Thumbs, ThumbsParams};
 
 /// The methods the sidecar serves, each also declared under `[[contributes.commands]]`.
@@ -43,6 +48,7 @@ pub const COMMANDS: &[&str] = &[
     "bloom.thumbs.cancel",
     "bloom.media",
     "bloom.info",
+    "bloom.play",
 ];
 
 /// What the sidecar is started with.
@@ -61,8 +67,11 @@ pub fn sprout(config: Config) -> Sprout {
         fixed,
         gallery: Gallery::new(config),
         thumbs: Thumbs::default(),
+        player: Player::default(),
+        processes: Processes::default(),
     });
     let (changed, rescan) = (state.clone(), state.clone());
+    let (output, exit) = (state.clone(), state.clone());
     let mut sprout = Sprout::new();
     for &method in COMMANDS {
         let state = state.clone();
@@ -78,6 +87,15 @@ pub fn sprout(config: Config) -> Sprout {
             let state = changed.clone();
             async move { state.gallery.changed(&params) }
         })
+        // What a program the sidecar started prints and how it ends (`ffprobe`, FFmpeg).
+        .notification("process.output", move |_, params: Value| {
+            let state = output.clone();
+            async move { state.processes.output(&params) }
+        })
+        .notification("process.exit", move |_, params: Value| {
+            let state = exit.clone();
+            async move { state.processes.exit(&params) }
+        })
         // The host lost track: anything may be different.
         .notification("fs.rescan", move |_, _: Value| {
             let state = rescan.clone();
@@ -89,6 +107,8 @@ struct State {
     fixed: bool,
     gallery: Gallery,
     thumbs: Thumbs,
+    player: Player,
+    processes: Processes,
 }
 
 async fn execute(
@@ -149,6 +169,24 @@ async fn call(
             let params: InfoParams = read(args)?;
             let item = state.gallery.item(&ItemId::from(params.id))?;
             reply(info::read(item).await?)
+        }
+        "bloom.play" => {
+            let params: PlayParams = read(args)?;
+            let id = ItemId::from(params.id.clone());
+            let item = state.gallery.item(&id)?;
+            if item.kind == MediaKind::Image {
+                return Err(RpcError::with_message(
+                    ErrorCode::InvalidParams,
+                    "A picture isn't played.",
+                ));
+            }
+            let path = state.gallery.in_project(&id)?;
+            reply(
+                state
+                    .player
+                    .play(&state.processes, &ctx, item, path, params)
+                    .await?,
+            )
         }
         other => Err(RpcError::with_message(
             ErrorCode::MethodNotFound,

@@ -86,6 +86,7 @@ dependencies = [
  "ignore",
  "image",
  "jpeg-decoder",
+ "serde_json",
  "sha2",
  "tempfile",
  "thiserror",

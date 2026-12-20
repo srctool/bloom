@@ -1,0 +1,46 @@
+{
+  "streams": [
+    {
+      "index": 0,
+      "codec_name": "prores",
+      "codec_long_name": "prores",
+      "profile": "HQ",
+      "codec_type": "video",
+      "width": 1920,
+      "height": 1080,
+      "coded_width": 1920,
+      "coded_height": 1080,
+      "pix_fmt": "yuv422p10le",
+      "level": -99,
+      "r_frame_rate": "24/1",
+      "avg_frame_rate": "24/1",
+      "disposition": {
+        "default": 1,
+        "attached_pic": 0
+      }
+    },
+    {
+      "index": 1,
+      "codec_name": "pcm_s24le",
+      "codec_long_name": "pcm_s24le",
+      "codec_type": "audio",
+      "sample_fmt": "fltp",
+      "sample_rate": "48000",
+      "channels": 2,
+      "disposition": {
+        "default": 1,
+        "attached_pic": 0
+      }
+    }
+  ],
+  "format": {
+    "filename": "fixture",
+    "nb_streams": 2,
+    "format_name": "mov,mp4,m4a,3gp,3g2,mj2",
+    "duration": "10.000000",
+    "size": "1048576",
+    "tags": {
+      "major_brand": "qt  "
+    }
+  }
+}
