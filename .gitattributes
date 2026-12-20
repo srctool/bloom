@@ -6,3 +6,7 @@
 *.ico binary
 *.icns binary
 *.sprout binary
+
+# Fixtures are bytes: never convert line endings in them.
+tests/fixtures/media/** binary
+tests/fixtures/media/**/*.md text eol=lf

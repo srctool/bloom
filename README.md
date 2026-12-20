@@ -22,3 +22,16 @@ Bloom is [Croft](https://github.com/srctool/croft)'s media sprout. It opens any 
 ## License
 
 [MPL-2.0](LICENSE). The names and icons are covered by [`TRADEMARKS.md`](TRADEMARKS.md).
+
+## Running the views in Croft's fake host
+
+```bash
+cargo install --locked --git https://github.com/srctool/croft --tag v0.4.0 sprout-cli
+mkdir -p ~/.croft-dev-assets
+curl -L https://github.com/srctool/croft/releases/download/v0.4.0/sprout-dev-assets-0.4.0.tgz | tar xz -C ~/.croft-dev-assets
+pnpm install && pnpm -r build
+mkdir -p bin && cargo build -p bloom-sidecar && cp target/debug/bloom-sidecar bin/
+BLOOM_DEV_PROJECT="$PWD/tests/fixtures/media" sprout dev --browser . --assets ~/.croft-dev-assets
+```
+
+The grid shows the media the sidecar finds in `BLOOM_DEV_PROJECT`: plugin API v0 can't yet tell a sidecar the project's folder. The folder tree is drawn inside the gallery view (hover the toggle beside Grid/Carousel, or press ⌘B / Ctrl+B).

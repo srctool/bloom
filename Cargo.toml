@@ -16,3 +16,7 @@ unsafe_code = "forbid"
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
 unwrap_used = "warn"
+
+# Codecs are far too slow unoptimised; our own crates stay fast to compile and debuggable.
+[profile.dev.package."*"]
+opt-level = 2

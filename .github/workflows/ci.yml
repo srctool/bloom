@@ -2,7 +2,7 @@ name: ci
 
 on:
   push:
-    branches: [main]
+    branches: [main, develop, "milestone/**"]
   pull_request:
 
 permissions:
@@ -32,6 +32,33 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec biome ci .
       - run: pnpm -r build
+      - run: pnpm -r test
+
+  licenses:
+    # Dependencies: Apache-2.0, MIT, BSD, ISC, MPL-2.0 only (AGENTS.md §6; policy in deny.toml).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check licenses bans sources
+
+  manifest:
+    # `sprout.toml` against Croft's plugin API, with Croft's own validator.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm -r build
+      - run: cargo install --locked --git https://github.com/srctool/croft --tag v0.5.0 sprout-cli
+      - run: sprout validate .
 
   dco:
     if: github.event_name == 'pull_request'
@@ -40,7 +67,41 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      # On pull_request, HEAD is the merge commit GitHub synthesises, which has
+      # no sign-off. Check the PR's own head instead, and skip merge commits
+      # (e.g. main merged into a branch), which carry no authored change.
+      # Same fix as srctool/croft#64.
       - name: Every commit is signed off
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          missing=$(git log --format='%H %(trailers:key=Signed-off-by)' origin/${{ github.base_ref }}..HEAD | awk 'NF==1{print $1}')
-          if [ -n "$missing" ]; then echo "Commits without Signed-off-by:"; echo "$missing"; exit 1; fi
+          # A commit with no sign-off of its own is accepted when a DCO remediation
+          # commit in the same range signs it off: that commit's message says
+          # "hereby add my Signed-off-by to this commit: <sha>", carries a
+          # Signed-off-by for the author's email, and is by that author. Why: the
+          # DCO app's remediation format, used for commits that were merged
+          # without sign-off (no history rewrite). Cost if wrong: a remediation
+          # commit by the same author could cover a commit it wasn't meant for.
+          commits=$(git log --no-merges --format=%H "origin/$BASE_REF..$HEAD_SHA")
+          missing=""
+          for sha in $commits; do
+            if git log -1 --format=%B "$sha" | grep -q '^Signed-off-by: '; then continue; fi
+            author=$(git log -1 --format=%ae "$sha")
+            covered=no
+            for rem in $commits; do
+              body=$(git log -1 --format=%B "$rem")
+              if printf '%s\n' "$body" | grep -qF "hereby add my Signed-off-by to this commit: $sha" \
+                && printf '%s\n' "$body" | grep '^Signed-off-by: ' | grep -qF "<$author>" \
+                && [ "$(git log -1 --format=%ae "$rem")" = "$author" ]; then
+                covered=yes
+                break
+              fi
+            done
+            if [ "$covered" = no ]; then missing="$missing $sha"; fi
+          done
+          if [ -n "$missing" ]; then
+            echo "Commits without Signed-off-by (and no remediation commit signs them off):"
+            for sha in $missing; do git log -1 --format='%H %s' "$sha"; done
+            exit 1
+          fi
