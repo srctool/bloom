@@ -52,6 +52,7 @@ export {
   KEEP_FRAMES,
   VideoFrames,
 } from "./frames.js";
+export * from "./fullscreen.js";
 export { type Clock, centreFor, easeOut, GLIDE_MS, Glider } from "./glide.js";
 export {
   type HostImages,
