@@ -26,14 +26,15 @@ import {
   ItemInfo,
   isInfoShortcut,
   isTreeShortcut,
+  LayoutEvents,
   locate,
   openWith,
   parseFileUri,
+  planHandoff,
   readLayout,
   rename,
   restoredTree,
   reveal,
-  sameQuery,
   scoped,
   scopedSidecar,
   switchTo,
@@ -132,6 +133,8 @@ document.addEventListener(
 );
 
 const croft = connectView();
+const layoutEvents = new LayoutEvents();
+croft.onNotification("workbench.layoutChanged", (params) => layoutEvents.push(params));
 
 // The tile size and the docking and width of both drawers are the view's state, which the host
 // keeps (FR-4, FR-6, FR-10).
@@ -235,15 +238,16 @@ croft.ready.then(async ({ theme }) => {
       // Not found yet (still walking) or filtered out: the next folder update tries again.
     }
   };
-  croft.onNotification("workbench.layoutChanged", (params) => {
+  // Taken once everything is set up (below), so a switch that loads this page isn't missed.
+  const onLayout = (params: unknown) => {
     const layout = readLayout(params);
     if (layout?.layoutId !== GRID) return;
-    const { id, query: asked, scope } = layout.handoff;
-    if (scope !== chosen && (scope !== undefined || chosen !== undefined)) choose(scope);
-    if (asked && !sameQuery(asked, query.current)) gallery.show(asked.filter);
-    wantReveal = id;
+    const plan = planHandoff({ scope: chosen, query: query.current }, layout.handoff);
+    if (plan.scopeChanged) choose(plan.scope);
+    if (plan.queryChanged) gallery.show(plan.query.filter);
+    wantReveal = layout.handoff.id;
     revealWanted().catch(report);
-  });
+  };
 
   // The context menu and ⌘⌫ (FR-12). Reveal and Open With go through the host (0.2.0).
   let target: Item | undefined;
@@ -363,5 +367,6 @@ croft.ready.then(async ({ theme }) => {
     tree.query = asked;
     following.then((folder) => folder.query(asked)).catch(report);
   });
+  layoutEvents.ready(onLayout);
   await following;
 });
