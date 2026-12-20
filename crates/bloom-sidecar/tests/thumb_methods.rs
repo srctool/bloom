@@ -256,3 +256,93 @@ async fn nfr1_first_thumbnails_of_the_large_folder() {
         asked.elapsed()
     );
 }
+
+/// Every file below `dir`, relative to it, with `/` as the separator.
+fn files_below(dir: &std::path::Path) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut folders = vec![dir.to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(&folder).unwrap().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                folders.push(path);
+            } else {
+                let relative = path.strip_prefix(dir).unwrap();
+                found.push(relative.to_string_lossy().replace('\\', "/"));
+            }
+        }
+    }
+    found.sort();
+    found
+}
+
+#[tokio::test]
+async fn bl1_each_project_has_its_own_folder_under_the_hosts_cache() {
+    let (dir, mut host, index, ids) = opened(3).await;
+    let all: Vec<&String> = ids.values().collect();
+    let stream = request(&mut host, &index, &all, 1).await;
+    collect(&mut host, &stream).await;
+    // The window now shows another project.
+    host.active = "p2".to_owned();
+    host.events.clear();
+    let stream = request(&mut host, &index, &all, 1).await;
+    collect(&mut host, &stream).await;
+
+    let files = files_below(host.cache.path());
+    let folder_of = |project: &str| {
+        files
+            .iter()
+            .filter(|f| f.starts_with(&format!("{project}/")))
+            .count()
+    };
+    println!("host cache: {}", host.cache.path().display());
+    for project in ["p1", "p2"] {
+        let first = files
+            .iter()
+            .find(|f| f.starts_with(&format!("{project}/")))
+            .unwrap();
+        println!("  {project}: {first}");
+    }
+    assert!(folder_of("p1") >= 3, "{files:?}");
+    assert!(folder_of("p2") >= 3, "{files:?}");
+    // Nothing of Bloom's is outside a project's own folder, so removing the host's cache folder
+    // (what Croft's uninstall does) clears every project, and nothing is in the project's own.
+    assert!(
+        files
+            .iter()
+            .all(|f| f.starts_with("p1/") || f.starts_with("p2/")),
+        "{files:?}"
+    );
+    assert_eq!(
+        files_below(dir.path()).len(),
+        4,
+        "the project holds only its own files"
+    );
+}
+
+#[tokio::test]
+async fn bl1_a_host_without_a_cache_folder_still_gets_thumbnails_from_the_fallback() {
+    let (_dir, mut host, index, ids) = opened(2).await;
+    host.unserved.push("storage.cachePath");
+    let all: Vec<&String> = ids.values().collect();
+    let stream = request(&mut host, &index, &all, 1).await;
+    let thumbs = collect(&mut host, &stream).await;
+    assert_eq!(thumbs.len(), 3);
+    assert!(thumbs[&ids["img0.png"]]["webp"].is_string());
+    assert!(
+        files_below(host.cache.path()).is_empty(),
+        "nothing goes to the cache the host would have given"
+    );
+}
+
+#[test]
+fn bl1_a_project_id_is_one_safe_folder_name() {
+    let cache = std::path::Path::new("/c");
+    for (id, folder) in [("0123abcd", "0123abcd"), ("../../x", "______x"), ("", "_")] {
+        assert_eq!(
+            bloom_sidecar::project_folder(cache, id),
+            cache.join(folder),
+            "{id:?}"
+        );
+    }
+}

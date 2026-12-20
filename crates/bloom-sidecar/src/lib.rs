@@ -14,6 +14,8 @@ mod info;
 mod media;
 mod project;
 mod thumbs;
+
+pub use thumbs::project_folder;
 mod watch;
 
 use std::path::PathBuf;
