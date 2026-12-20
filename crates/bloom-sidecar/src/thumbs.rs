@@ -7,7 +7,7 @@
 //! it does each stream's thumbnails are published as events, a few at a time, as base64.
 
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -20,9 +20,10 @@ use croft_protocol::{ErrorCode, RpcError};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use srctool_sprout::Context;
-use tokio::sync::{OnceCell, mpsc};
+use tokio::sync::mpsc;
 
 use crate::gallery::{error, lock};
+use crate::media::active_project;
 
 const TOPIC: &str = "srctool.bloom.thumbs";
 /// Most ids one request may name: more than a screen and its margins.
@@ -59,29 +60,47 @@ struct Running {
     active: Active,
 }
 
-/// The queue, started on the first request, once the host has said where the cache goes.
+/// The queue of the project being shown, with the cache folder that is its own. Started on the
+/// first request for a project, once the host has said where the cache goes; another project
+/// gets another queue and another folder.
 #[derive(Default)]
 pub struct Thumbs {
-    running: OnceCell<Running>,
+    running: Mutex<Option<(String, Arc<Running>)>>,
 }
 
 impl Thumbs {
-    async fn running(&self, ctx: &Context) -> Result<&Running, RpcError> {
-        self.running
-            .get_or_try_init(|| async {
-                let folder = cache_folder(ctx).await?;
-                let cache = Cache::open(&folder.join("thumbs"), DEFAULT_MAX_BYTES)
-                    .map_err(|failed| error(ErrorCode::InternalError, failed.to_string()))?;
-                let (events, received) = mpsc::unbounded_channel();
-                let active = Active::default();
-                tokio::spawn(deliver(ctx.clone(), received, active.clone()));
-                let queue = ThumbQueue::new(Arc::new(cache), default_workers(), move |event| {
-                    // Only passes it on: the queue calls this with its lock held.
-                    let _ = events.send(event);
-                });
-                Ok(Running { queue, active })
-            })
-            .await
+    async fn running(&self, ctx: &Context) -> Result<Arc<Running>, RpcError> {
+        let project = active_project(ctx).await?;
+        if let Some((id, running)) = &*lock(&self.running)
+            && *id == project
+        {
+            return Ok(running.clone());
+        }
+        let folder = cache_folder(ctx, &project).await?;
+        let cache = Cache::open(&folder, DEFAULT_MAX_BYTES)
+            .map_err(|failed| error(ErrorCode::InternalError, failed.to_string()))?;
+        let mut current = lock(&self.running);
+        // Another request may have started this project's queue while the host answered.
+        if let Some((id, running)) = &*current
+            && *id == project
+        {
+            return Ok(running.clone());
+        }
+        if let Some((_, old)) = current.take() {
+            for request in lock(&old.active).drain() {
+                old.queue.cancel(request);
+            }
+        }
+        let (events, received) = mpsc::unbounded_channel();
+        let active = Active::default();
+        tokio::spawn(deliver(ctx.clone(), received, active.clone()));
+        let queue = ThumbQueue::new(Arc::new(cache), default_workers(), move |event| {
+            // Only passes it on: the queue calls this with its lock held.
+            let _ = events.send(event);
+        });
+        let running = Arc::new(Running { queue, active });
+        *current = Some((project, running.clone()));
+        Ok(running)
     }
 
     /// Queues thumbnails for `items`; ids the index doesn't know come back as failed.
@@ -119,7 +138,7 @@ impl Thumbs {
     }
 
     pub fn cancel(&self, params: &CancelParams) {
-        let (Some(running), Ok(number)) = (self.running.get(), params.stream_id.parse()) else {
+        let (Some(running), Ok(number)) = (self.current(), params.stream_id.parse()) else {
             return;
         };
         let request = RequestId(number);
@@ -127,9 +146,15 @@ impl Thumbs {
         running.queue.cancel(request);
     }
 
+    fn current(&self) -> Option<Arc<Running>> {
+        lock(&self.running)
+            .as_ref()
+            .map(|(_, running)| running.clone())
+    }
+
     /// Drops every stream, when the folder they belong to is replaced.
     pub fn cancel_all(&self) {
-        if let Some(running) = self.running.get() {
+        if let Some(running) = self.current() {
             for request in lock(&running.active).drain() {
                 running.queue.cancel(request);
             }
@@ -137,20 +162,47 @@ impl Thumbs {
     }
 }
 
-/// The host's cache folder for this sprout. Croft doesn't serve it yet, so until it does the
-/// thumbnails go under the system's temporary folder: still outside the project (BL-1).
-async fn cache_folder(ctx: &Context) -> Result<PathBuf, RpcError> {
+/// The folder for one project's thumbnails: `<host cache>/<project key>`, so every project's
+/// cache sits under the sprout's own storage and Croft's uninstall clears them all, and never
+/// inside the project (BL-1). The key is Croft's project id, which Croft makes from a hash of the
+/// project's path, so it is the same on every open. The host's cache (`storage.cachePath`,
+/// served since Croft 0.5 to a sidecar with no manifest permission, and trimmed oldest-first
+/// under Croft's cap) is asked for each time a project's queue starts.
+///
+/// Only a host that doesn't serve it (`MethodNotFound`, an older Croft) gets the folder the
+/// thumbnails had before it did: under the system's temporary folder, outside the project, and
+/// readable as before. Any other refusal is the caller's error, as it always was.
+async fn cache_folder(ctx: &Context, project: &str) -> Result<PathBuf, RpcError> {
     let answer: Value = match ctx.client.call("storage.cachePath", &json!({})).await {
         Ok(answer) => answer,
         Err(refused) if refused.code == ErrorCode::MethodNotFound => {
-            return Ok(std::env::temp_dir().join("bloom-preview-cache"));
+            return Ok(std::env::temp_dir()
+                .join("bloom-preview-cache")
+                .join("thumbs"));
         }
         Err(refused) => return Err(refused),
     };
-    answer["path"]
+    let path = answer["path"]
         .as_str()
-        .map(PathBuf::from)
-        .ok_or_else(|| error(ErrorCode::InternalError, "The host gave no cache folder."))
+        .ok_or_else(|| error(ErrorCode::InternalError, "The host gave no cache folder."))?;
+    Ok(project_folder(Path::new(path), project))
+}
+
+/// A project id as one safe folder name; Croft's are hex already.
+pub fn project_folder(cache: &Path, project: &str) -> PathBuf {
+    let key: String = project
+        .chars()
+        .take(64)
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let key = if key.is_empty() { "_".to_owned() } else { key };
+    cache.join(key)
 }
 
 fn entry(event: Event) -> Option<(RequestId, Option<Value>)> {

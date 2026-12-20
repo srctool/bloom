@@ -40,6 +40,8 @@ pub struct Host {
     pub unserved: Vec<&'static str>,
     /// The cache folder the host hands out.
     pub cache: tempfile::TempDir,
+    /// The id `projects.active` answers with: the window may show another project by now.
+    pub active: String,
 }
 
 impl Host {
@@ -74,7 +76,7 @@ impl Host {
         {
             let answer = request
                 .clone()
-                .ok(json!({ "project": { "id": "p1", "name": "Demo" } }));
+                .ok(json!({ "project": { "id": self.active, "name": "Demo" } }));
             self.send(Message::Response(answer)).await;
         }
         if let Message::Request(request) = &message
@@ -196,6 +198,7 @@ pub fn start(config: Config) -> (Host, JoinHandle<Result<Exit, SproutError>>) {
         located: Vec::new(),
         unserved: Vec::new(),
         cache: tempfile::tempdir().expect("temp"),
+        active: "p1".to_owned(),
     };
     (host, task)
 }

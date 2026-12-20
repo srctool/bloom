@@ -27,3 +27,4 @@ The first release you can download: a `.sprout` file per platform on the GitHub 
 - A big folder shows its first screen at once: the open folder's own pictures are listed first, then the folders below it fill in. Everything below the folder is still shown.
 - Scrolling and searching in a filtered view (Images, Videos, or a name) read only the items they show, so they stay quick on folders with tens of thousands of files.
 - The folder tree is back in the carousel, in step with the grid's: hover or focus peeks it, a click or `Ctrl`/`⌘` + `B` docks it, and picking a folder moves the carousel there.
+- Thumbnails are kept in Croft's cache folder, one folder per project, and Croft removes them when you uninstall Bloom.
