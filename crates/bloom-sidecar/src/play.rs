@@ -15,7 +15,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bloom_core::index::Item;
-use bloom_core::play::{self, Caps, Decision, Plan, Probe, Remux};
+use bloom_core::play::transcode::{self as convert, Encoder, Os, Quality, Transcode};
+use bloom_core::play::{self, Caps, Decision, Plan, Probe, Remux, VideoStream};
 use croft_protocol::{ErrorCode, RpcError};
 use serde::{Deserialize, Serialize};
 use srctool_sprout::Context;
@@ -24,7 +25,8 @@ use tokio::sync::Mutex as Async;
 use crate::gallery::error;
 use crate::media;
 use crate::process::{Failed, Processes};
-use crate::remux::{self, Running};
+use crate::remux::{self, Running, Watch, coded};
+use crate::transcode::{self, Detected};
 
 /// `ffprobe` reads a header; a file that takes longer than this is on a drive that isn't there.
 const PROBE_WITHIN: Duration = Duration::from_secs(20);
@@ -163,19 +165,95 @@ pub struct SeekResult {
     stream_id: String,
 }
 
+/// What FFmpeg is asked to make of a play's file.
+enum Mode {
+    /// `-c copy` of the main video and audio.
+    Remux { video: u32, audio: Option<u32> },
+    /// H.264 and AAC; an audio file has no `video` and needs no encoder.
+    Transcode {
+        video: Option<u32>,
+        audio: Option<u32>,
+        encoder: Encoder,
+        source_height: Option<u32>,
+        /// Tone-map it: the picture is HDR and this FFmpeg can.
+        hdr: bool,
+        /// Shared with the run that watches the speed, which steps it down.
+        quality: Arc<Mutex<Quality>>,
+    },
+}
+
 /// A play that has a stream: what is needed to start its FFmpeg again.
 struct Live {
     path: PathBuf,
-    video: u32,
-    audio: Option<u32>,
+    mode: Mode,
     running: Option<Running>,
+}
+
+impl Live {
+    /// Opens a stream and starts FFmpeg at `start` seconds.
+    async fn start(
+        &self,
+        ctx: &Context,
+        processes: &Processes,
+        play_id: &str,
+        start: Option<f64>,
+    ) -> Result<Running, RpcError> {
+        match &self.mode {
+            Mode::Remux { video, audio } => {
+                remux::start(
+                    ctx,
+                    processes,
+                    play_id,
+                    &Remux {
+                        path: &self.path,
+                        start,
+                        video: *video,
+                        audio: *audio,
+                    },
+                )
+                .await
+            }
+            Mode::Transcode {
+                video,
+                audio,
+                encoder,
+                source_height,
+                hdr,
+                quality,
+            } => {
+                let now = *quality
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                let args = convert::transcode_args(&Transcode {
+                    path: &self.path,
+                    start,
+                    video: *video,
+                    audio: *audio,
+                    encoder: *encoder,
+                    quality: now,
+                    source_height: *source_height,
+                    hdr: *hdr,
+                    // Which picture subtitle to draw is chosen with the tracks (M2-7).
+                    burn: None,
+                });
+                // Only a picture is watched: sound is never too slow.
+                let watch = video.is_some().then(|| Watch {
+                    quality: quality.clone(),
+                    source_height: *source_height,
+                });
+                remux::start_with(ctx, processes, play_id, args, watch).await
+            }
+        }
+    }
 }
 
 #[derive(Default)]
 pub struct Player {
     next: AtomicU64,
-    /// Only remux plays; one at a time per play, so a seek can't overlap another.
+    /// Plays with a stream; one at a time per play, so a seek can't overlap another.
     plays: Mutex<HashMap<String, Arc<Async<Live>>>>,
+    /// The encoder, asked for once.
+    detected: tokio::sync::OnceCell<Detected>,
 }
 
 /// A start the viewer may ask for: finite and not beyond a week.
@@ -249,42 +327,36 @@ impl Player {
                         .into_url(),
                 );
             }
-            Plan::Remux => {
+            Plan::Remux | Plan::Transcode => {
                 let probe = probe.as_ref().ok_or_else(|| {
                     error(
                         ErrorCode::InternalError,
-                        "A remux needs the file's streams.",
+                        "A conversion needs the file's streams.",
                     )
                 })?;
-                let video = probe.main_video().map(|video| video.index).ok_or_else(|| {
-                    error(ErrorCode::InternalError, "A remux needs a video stream.")
-                })?;
                 let audio = audio_track.or_else(|| probe.main_audio().map(|audio| audio.index));
-                let mut live = Live {
+                let video = probe.main_video();
+                let mode = if decision.plan == Plan::Remux {
+                    let video = video.map(|video| video.index).ok_or_else(|| {
+                        error(ErrorCode::InternalError, "A remux needs a video stream.")
+                    })?;
+                    Mode::Remux { video, audio }
+                } else {
+                    self.transcode_mode(processes, ctx, video, audio).await?
+                };
+                let live = Live {
                     path: item.path.clone(),
-                    video,
-                    audio,
+                    mode,
                     running: None,
                 };
-                let running = remux::start(
-                    ctx,
-                    processes,
-                    &play_id,
-                    &Remux {
-                        path: &live.path,
-                        start: at,
-                        video,
-                        audio,
-                    },
-                )
-                .await?;
+                let running = live.start(ctx, processes, &play_id, at).await?;
                 stream_id = Some(running.stream_id.clone());
-                live.running = Some(running);
-                self.plays()
-                    .insert(play_id.clone(), Arc::new(Async::new(live)));
+                let live = Arc::new(Async::new(Live {
+                    running: Some(running),
+                    ..live
+                }));
+                self.plays().insert(play_id.clone(), live);
             }
-            // The conversion is M2-4's.
-            Plan::Transcode => {}
         }
         Ok(PlayResult {
             play_id,
@@ -294,6 +366,45 @@ impl Player {
             mime: decision.mime,
             duration_ms: probe.as_ref().and_then(|probe| probe.duration_ms),
             tracks: probe.as_ref().map(Tracks::of).unwrap_or_default(),
+        })
+    }
+
+    /// The encoder and quality of a conversion; an audio file has none.
+    async fn transcode_mode(
+        &self,
+        processes: &Processes,
+        ctx: &Context,
+        video: Option<&VideoStream>,
+        audio: Option<u32>,
+    ) -> Result<Mode, RpcError> {
+        let Some(video) = video else {
+            return Ok(Mode::Transcode {
+                video: None,
+                audio,
+                encoder: Encoder::X264,
+                source_height: None,
+                hdr: false,
+                quality: Arc::new(Mutex::new(Quality::Source)),
+            });
+        };
+        let detected = self
+            .detected
+            .get_or_try_init(|| transcode::detect(ctx, processes, Os::current()))
+            .await?;
+        let encoder = detected.encoder.ok_or_else(|| {
+            coded(
+                -32014,
+                "bloom-ffmpeg-failed",
+                "This FFmpeg has no H.264 encoder.",
+            )
+        })?;
+        Ok(Mode::Transcode {
+            video: Some(video.index),
+            audio,
+            encoder,
+            source_height: video.height,
+            hdr: video.hdr && detected.tonemaps,
+            quality: Arc::new(Mutex::new(Quality::first(video.height))),
         })
     }
 
@@ -317,18 +428,9 @@ impl Player {
         if let Some(running) = live.running.take() {
             running.stop(ctx, processes).await;
         }
-        let running = remux::start(
-            ctx,
-            processes,
-            &params.play_id,
-            &Remux {
-                path: &live.path,
-                start: Some(at),
-                video: live.video,
-                audio: live.audio,
-            },
-        )
-        .await?;
+        let running = live
+            .start(ctx, processes, &params.play_id, Some(at))
+            .await?;
         let stream_id = running.stream_id.clone();
         live.running = Some(running);
         Ok(SeekResult { stream_id })

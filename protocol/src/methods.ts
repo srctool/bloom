@@ -157,7 +157,7 @@ export interface PlayState {
   playId: string;
   state: "starting" | "playing" | "stalled" | "ended" | "failed";
   quality?: "source" | "1080p" | "720p";
-  error?: { code: "bloom-ffmpeg-failed"; message: string };
+  error?: { code: "bloom-ffmpeg-failed" | "bloom-transcode-too-slow"; message: string };
 }
 export interface InfoParams {
   id: string;
