@@ -45,6 +45,9 @@ struct Sink {
 #[derive(Debug)]
 pub enum Event {
     Out(Vec<u8>),
+    /// A piece of stderr. The tail is kept for [`Processes::finish`] as well; a run that prints
+    /// progress there reads it as it comes.
+    Err(Vec<u8>),
     Exit,
 }
 
@@ -122,6 +125,9 @@ impl Processes {
             return;
         }
         if params["stream"] == "stderr" {
+            if let Some(sink) = &run.sink {
+                let _ = sink.to.send(Event::Err(bytes.clone()));
+            }
             run.stderr.extend_from_slice(&bytes);
             if run.stderr.len() > KEEP_ERRORS * 2 {
                 let cut = run.stderr.len() - KEEP_ERRORS;

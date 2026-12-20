@@ -8,6 +8,7 @@
  */
 import {
   canFloat,
+  chipFor,
   clock,
   scrubFraction,
   scrubTime,
@@ -43,6 +44,8 @@ export class BloomControls extends LitElement {
     loop: { type: Boolean },
     speed: { type: Number },
     full: { type: Boolean },
+    /** The quality of a transcode (B8); a remux or a direct play has none, so no chip. */
+    quality: {},
   };
 
   static override styles = css`
@@ -91,6 +94,17 @@ export class BloomControls extends LitElement {
       width: 16px;
       height: 16px;
     }
+    .chip {
+      padding: 2px 8px;
+      border-radius: var(--camo-shape-full, 999px);
+      background: var(--camo-color-surface-container-highest, ButtonFace);
+      font-size: var(--camo-type-label-small-size, 11px);
+      white-space: nowrap;
+    }
+    .chip[data-lowered] {
+      background: var(--camo-color-tertiary-container, ButtonFace);
+      color: var(--camo-color-on-tertiary-container, ButtonText);
+    }
     .time {
       min-width: 3.2em;
       font-variant-numeric: tabular-nums;
@@ -112,6 +126,7 @@ export class BloomControls extends LitElement {
   declare loop: boolean;
   declare speed: number;
   declare full: boolean;
+  declare quality: string | undefined;
   #bound: HTMLVideoElement | undefined;
   readonly #refresh = () => this.requestUpdate();
 
@@ -149,6 +164,12 @@ export class BloomControls extends LitElement {
     });
   }
 
+  #chip() {
+    const chip = chipFor(this.quality);
+    if (!chip) return nothing;
+    return html`<span class="chip" role="status" title=${chip.title} ?data-lowered=${chip.lowered}>${chip.label}</span>`;
+  }
+
   override render() {
     const video = this.video;
     if (!video) return nothing;
@@ -178,6 +199,7 @@ export class BloomControls extends LitElement {
         }}
       />
       <span class="time">${clock(video.duration)}</span>
+      ${this.#chip()}
       <button
         aria-label=${level === "muted" ? "Unmute" : "Mute"}
         title=${level === "muted" ? "Unmute" : "Mute"}

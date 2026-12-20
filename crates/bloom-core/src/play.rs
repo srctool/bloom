@@ -19,6 +19,8 @@ use std::path::Path;
 use serde_json::Value;
 use thiserror::Error;
 
+pub mod transcode;
+
 /// What the view can play, as it reports them (`bloom.play`'s `caps`).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Caps {

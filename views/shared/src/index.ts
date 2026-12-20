@@ -121,6 +121,7 @@ export {
   Preloader,
   type Start,
 } from "./preload.js";
+export { type Chip, chipFor, type Quality, steppedDown } from "./quality.js";
 export { scanMessage } from "./scan.js";
 export { type Scoped, type ScopedSidecar, scoped, scopedSidecar } from "./scope.js";
 export { fakeSidecar, type Host, hostSidecar, type Sidecar } from "./sidecar.js";

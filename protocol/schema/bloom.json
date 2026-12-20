@@ -528,7 +528,7 @@
       }
     },
     "PlayState": {
-      "description": "Published as `bloom.play.state`. `starting` when FFmpeg is asked for, `playing` at the first bytes, `ended` when it finished, `failed` with `error` when it didn't. A play stopped or sought by the viewer reports nothing.",
+      "description": "Published as `bloom.play.state`. `starting` when FFmpeg is asked for, `playing` at the first bytes, `ended` when it finished, `failed` with `error` when it didn't. A play stopped or sought by the viewer reports nothing. A transcode carries `quality`. When the machine can't keep up, `starting` comes again after `playing` with the next lower `quality` (source, 1080p, 720p): the stream has ended on purpose, and the viewer asks `bloom.play.seek` for where it is, which starts FFmpeg again at that quality. At 720p `failed` follows with `bloom-transcode-too-slow`.",
       "type": "object",
       "required": ["playId", "state"],
       "additionalProperties": false,
@@ -541,8 +541,11 @@
           "required": ["code", "message"],
           "additionalProperties": false,
           "properties": {
-            "code": { "const": "bloom-ffmpeg-failed" },
-            "message": { "description": "The last lines FFmpeg said.", "type": "string" }
+            "code": { "enum": ["bloom-ffmpeg-failed", "bloom-transcode-too-slow"] },
+            "message": {
+              "description": "The last lines FFmpeg said, or why the machine is too slow.",
+              "type": "string"
+            }
           }
         }
       }
@@ -565,7 +568,7 @@
           "minLength": 1
         },
         "streamId": {
-          "description": "The host stream a remux is written to, as fragmented MP4; present for the remux plan.",
+          "description": "The host stream a remux or transcode is written to, as fragmented MP4; present for those plans.",
           "type": "string",
           "minLength": 1
         },

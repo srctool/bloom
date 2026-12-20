@@ -17,6 +17,7 @@ mod process;
 mod project;
 mod remux;
 mod thumbs;
+mod transcode;
 
 pub use thumbs::project_folder;
 mod watch;

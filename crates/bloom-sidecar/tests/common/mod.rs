@@ -34,6 +34,11 @@ pub struct Script {
     pub exit: Option<i64>,
 }
 
+/// An FFmpeg with every encoder Bloom knows.
+pub const ENCODERS: &str = "Encoders:\n ------\n V....D libx264 x\n V....D h264_nvenc x\n \
+    V....D h264_qsv x\n V....D h264_vaapi x\n V....D h264_amf x\n V....D h264_videotoolbox x\n \
+    A....D aac x\n";
+
 pub struct Host {
     input: FramedRead<ReadHalf<DuplexStream>, MessageCodec>,
     output: FramedWrite<WriteHalf<DuplexStream>, MessageCodec>,
@@ -69,6 +74,12 @@ pub struct Host {
     pub ffmpeg: VecDeque<Script>,
     /// Runs the real `ffmpeg` on this device instead of a script.
     pub real_ffmpeg: bool,
+    /// What `ffmpeg -encoders`, `-hwaccels` and `-filters` print.
+    pub encoders: String,
+    pub hwaccels: String,
+    pub filters: String,
+    /// The encoders whose one-frame test encode succeeds (the machine has the hardware).
+    pub hardware_works: Vec<String>,
     /// A device with no `ffmpeg` on `PATH`.
     pub ffmpeg_missing: bool,
     /// The calls that start and stop programs and streams, in the order they came.
@@ -376,7 +387,44 @@ impl Host {
             self.send(Message::Response(answer)).await;
             return;
         }
-        let script = self.ffmpeg.pop_front().unwrap_or_default();
+        let has = |flag: &str| args.iter().any(|arg| arg == flag);
+        let script = if has("-encoders") {
+            Script {
+                chunks: vec![self.encoders.clone().into_bytes()],
+                exit: Some(0),
+                ..Script::default()
+            }
+        } else if has("-hwaccels") {
+            Script {
+                chunks: vec![self.hwaccels.clone().into_bytes()],
+                exit: Some(0),
+                ..Script::default()
+            }
+        } else if has("-filters") {
+            Script {
+                chunks: vec![self.filters.clone().into_bytes()],
+                exit: Some(0),
+                ..Script::default()
+            }
+        } else if has("-frames:v") {
+            // The test encode of a hardware encoder.
+            let encoder = args
+                .iter()
+                .position(|arg| arg == "-c:v")
+                .and_then(|at| args.get(at + 1));
+            let works = encoder.is_some_and(|name| self.hardware_works.contains(name));
+            Script {
+                stderr: if works {
+                    String::new()
+                } else {
+                    "no device\n".to_owned()
+                },
+                exit: Some(i64::from(!works)),
+                ..Script::default()
+            }
+        } else {
+            self.ffmpeg.pop_front().unwrap_or_default()
+        };
         let answer = request.ok(json!({ "processId": id }));
         self.send(Message::Response(answer)).await;
         for chunk in &script.chunks {
@@ -482,6 +530,11 @@ pub fn start(config: Config) -> (Host, JoinHandle<Result<Exit, SproutError>>) {
         spawned: Vec::new(),
         ffmpeg: VecDeque::new(),
         real_ffmpeg: false,
+        encoders: ENCODERS.to_owned(),
+        hwaccels: "Hardware acceleration methods:\nvideotoolbox\ncuda\nqsv\nvaapi\nd3d11va\n"
+            .to_owned(),
+        filters: "Filters:\n  ------\n ... tonemap V->V x\n .S. zscale V->V y\n".to_owned(),
+        hardware_works: Vec::new(),
         ffmpeg_missing: false,
         log: Vec::new(),
         streams: HashMap::new(),
