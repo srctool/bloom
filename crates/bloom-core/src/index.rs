@@ -95,6 +95,29 @@ impl Query {
         self.kind.is_none_or(|kind| kind == item.kind)
             && (self.name.is_empty() || fold(&item.name).collect::<String>().contains(&self.name))
     }
+
+    /// [`Self::matches`] with the item's folded name already at hand.
+    fn matches_folded(&self, item: &Item, folded: &str) -> bool {
+        self.kind.is_none_or(|kind| kind == item.kind) && folded.contains(&self.name)
+    }
+
+    /// The kind, when that is all the query asks: counts per folder then answer it.
+    fn only_kind(&self) -> Option<MediaKind> {
+        if self.name.is_empty() {
+            self.kind
+        } else {
+            None
+        }
+    }
+}
+
+/// Slot of a kind in a folder's counts.
+fn slot(kind: MediaKind) -> usize {
+    match kind {
+        MediaKind::Image => 0,
+        MediaKind::Video => 1,
+        MediaKind::Audio => 2,
+    }
 }
 
 /// The folder as the views see it: `/` on every OS.
@@ -133,6 +156,11 @@ pub struct Index {
     root: PathBuf,
     sections: BTreeMap<SectionKey, BTreeMap<ItemKey, Item>>,
     ids: HashMap<ItemId, (SectionKey, ItemKey)>,
+    /// Per folder, how many items of each kind (#111): a filter by kind passes over whole folders
+    /// by their counts and reads only the items it returns.
+    kinds: BTreeMap<SectionKey, [usize; 3]>,
+    /// Each item's name, folded once when it comes in: a filter by name compares, not re-folds.
+    folded: HashMap<ItemId, String>,
     unreadable: BTreeSet<SectionKey>,
 }
 
@@ -142,6 +170,8 @@ impl Index {
             root: root.to_path_buf(),
             sections: BTreeMap::new(),
             ids: HashMap::new(),
+            kinds: BTreeMap::new(),
+            folded: HashMap::new(),
             unreadable: BTreeSet::new(),
         }
     }
@@ -175,6 +205,12 @@ impl Index {
         let id = kept
             .or_else(|| there.map(|item| item.id.clone()))
             .unwrap_or_else(|| self.unused_id(&file.path));
+        if let Some(old) = there {
+            self.kinds.entry(section_key.clone()).or_default()[slot(old.kind)] -= 1;
+        }
+        self.kinds.entry(section_key.clone()).or_default()[slot(file.kind)] += 1;
+        self.folded
+            .insert(id.clone(), fold(&display).collect::<String>());
         let item = Item {
             id: id.clone(),
             section,
@@ -207,10 +243,16 @@ impl Index {
         let Some((section, item)) = self.ids.remove(id) else {
             return;
         };
+        self.folded.remove(id);
         if let Some(items) = self.sections.get_mut(&section) {
-            items.remove(&item);
+            if let Some(old) = items.remove(&item)
+                && let Some(counts) = self.kinds.get_mut(&section)
+            {
+                counts[slot(old.kind)] -= 1;
+            }
             if items.is_empty() {
                 self.sections.remove(&section);
+                self.kinds.remove(&section);
             }
         }
     }
@@ -364,7 +406,13 @@ impl Index {
         self.sections
             .iter()
             .filter_map(|(key, items)| {
-                let count = items.values().filter(|item| query.matches(item)).count();
+                let count = match query.only_kind() {
+                    Some(kind) => self.counted(key, kind),
+                    None => items
+                        .values()
+                        .filter(|item| self.matches(query, item))
+                        .count(),
+                };
                 (count > 0).then(|| Section {
                     path: section_path(&key.1),
                     count,
@@ -378,15 +426,48 @@ impl Index {
         if query.is_all() {
             return self.len();
         }
-        self.matching(query).count()
+        match query.only_kind() {
+            Some(kind) => self.kinds.values().map(|counts| counts[slot(kind)]).sum(),
+            None => self.matching(query).count(),
+        }
     }
 
     /// [`Self::items`] among what matches, in the same order.
-    pub fn items_matching(&self, query: &Query, from: usize, count: usize) -> Vec<&Item> {
+    pub fn items_matching<'s>(
+        &'s self,
+        query: &'s Query,
+        from: usize,
+        count: usize,
+    ) -> Vec<&'s Item> {
         if query.is_all() {
             return self.items(from, count);
         }
-        self.matching(query).skip(from).take(count).collect()
+        let Some(kind) = query.only_kind() else {
+            return self.matching(query).skip(from).take(count).collect();
+        };
+        // Whole folders before `from` are passed over by their counts; only the items of the
+        // folders the page touches are looked at.
+        let mut skip = from;
+        let mut found = Vec::with_capacity(count.min(self.len()));
+        for (key, items) in &self.sections {
+            let here = self.counted(key, kind);
+            if skip >= here {
+                skip -= here;
+                continue;
+            }
+            found.extend(
+                items
+                    .values()
+                    .filter(|item| item.kind == kind)
+                    .skip(skip)
+                    .take(count - found.len()),
+            );
+            skip = 0;
+            if found.len() == count {
+                break;
+            }
+        }
+        found
     }
 
     /// [`Self::position`] among what matches; `None` for an item that doesn't.
@@ -394,14 +475,39 @@ impl Index {
         if query.is_all() {
             return self.position(id);
         }
-        self.matching(query).position(|item| item.id == *id)
+        let Some(kind) = query.only_kind() else {
+            return self.matching(query).position(|item| item.id == *id);
+        };
+        let (section, item) = self.ids.get(id)?;
+        let items = self.sections.get(section)?;
+        if items.get(item)?.kind != kind {
+            return None;
+        }
+        let before: usize = self
+            .sections
+            .range(..section)
+            .map(|(key, _)| self.counted(key, kind))
+            .sum();
+        Some(before + items.range(..item).filter(|(_, i)| i.kind == kind).count())
     }
 
-    fn matching<'s>(&'s self, query: &Query) -> impl Iterator<Item = &'s Item> {
+    /// How many items of `kind` a folder holds.
+    fn counted(&self, key: &SectionKey, kind: MediaKind) -> usize {
+        self.kinds.get(key).map_or(0, |counts| counts[slot(kind)])
+    }
+
+    fn matches(&self, query: &Query, item: &Item) -> bool {
+        self.folded.get(&item.id).map_or_else(
+            || query.matches(item),
+            |folded| query.matches_folded(item, folded),
+        )
+    }
+
+    fn matching<'s>(&'s self, query: &'s Query) -> impl Iterator<Item = &'s Item> {
         self.sections
             .values()
             .flat_map(BTreeMap::values)
-            .filter(|item| query.matches(item))
+            .filter(|item| self.matches(query, item))
     }
 
     /// The item's place in grid order (`bloom.position`).

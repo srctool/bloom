@@ -123,3 +123,115 @@ fn fr7_no_filter_is_the_whole_index_with_its_notices() {
     let images = Query::new(Some(MediaKind::Image), "");
     assert!(sections(&index, &images).iter().all(|(p, _)| p != "locked"));
 }
+
+/// 50,000 files, one in ten a video, in 500 folders (#111, NFR-1): a page or a position read from
+/// the per-folder counts is what a scan of everything would give, and the counts stay right when
+/// files go, change kind or arrive.
+#[test]
+fn nfr1_filtered_pages_and_positions_equal_a_scan_in_a_50000_file_folder() {
+    let root = Path::new("/p");
+    let file = |n: usize, kind: MediaKind| MediaFile {
+        path: root.join(format!("f{:03}/file{n:05}.dat", n / 100)),
+        kind,
+        size: 1,
+        modified: None,
+    };
+    let kind_of = |n: usize| match n % 10 {
+        9 => MediaKind::Video,
+        4 => MediaKind::Audio,
+        _ => MediaKind::Image,
+    };
+    let mut index = Index::new(root);
+    for n in 0..50_000 {
+        index.insert(file(n, kind_of(n)));
+    }
+    let check = |index: &Index| {
+        for kind in [MediaKind::Image, MediaKind::Video, MediaKind::Audio] {
+            let query = Query::new(Some(kind), "");
+            let all: Vec<_> = index
+                .items(0, usize::MAX / 2)
+                .into_iter()
+                .filter(|item| item.kind == kind)
+                .collect();
+            assert_eq!(index.len_matching(&query), all.len());
+            assert_eq!(
+                index
+                    .sections_matching(&query)
+                    .iter()
+                    .map(|s| s.count)
+                    .sum::<usize>(),
+                all.len()
+            );
+            for from in [
+                0,
+                1,
+                99,
+                100,
+                101,
+                all.len() / 2,
+                all.len().saturating_sub(7),
+                all.len(),
+            ] {
+                let page = index.items_matching(&query, from, 60);
+                let want: Vec<_> = all.iter().skip(from).take(60).collect();
+                assert_eq!(page.len(), want.len(), "{kind:?} from {from}");
+                assert!(
+                    page.iter().zip(&want).all(|(a, b)| a.id == b.id),
+                    "{kind:?} from {from}"
+                );
+            }
+            for at in [0, 1, all.len() / 3, all.len().saturating_sub(1)] {
+                if let Some(item) = all.get(at) {
+                    assert_eq!(index.position_matching(&query, &item.id), Some(at));
+                }
+            }
+        }
+    };
+    check(&index);
+
+    // Files gone, one that changed kind, and a new one: the counts follow.
+    let kept: Vec<MediaFile> = (0..50_000)
+        .filter(|n| n % 7 != 0 && !(2000..2100).contains(n))
+        .map(|n| {
+            file(
+                n,
+                if n == 12_345 {
+                    MediaKind::Video
+                } else {
+                    kind_of(n)
+                },
+            )
+        })
+        .chain(std::iter::once(file(60_000, MediaKind::Video)))
+        .collect();
+    index.apply(&[], kept, &[]);
+    check(&index);
+
+    // A video asked for at the position of an image is not there.
+    let images = Query::new(Some(MediaKind::Image), "");
+    let video = index
+        .items(0, usize::MAX / 2)
+        .into_iter()
+        .find(|i| i.kind == MediaKind::Video)
+        .unwrap()
+        .id
+        .clone();
+    assert_eq!(index.position_matching(&images, &video), None);
+}
+
+#[test]
+fn fr7_a_name_filter_still_finds_by_folded_name_after_a_rename() {
+    let root = Path::new("/p");
+    let mut index = Index::new(root);
+    let file = |name: &str| MediaFile {
+        path: root.join(name),
+        kind: MediaKind::Image,
+        size: 1,
+        modified: None,
+    };
+    index.insert(file("Straße.png"));
+    assert_eq!(index.len_matching(&Query::new(None, "strasse")), 1);
+    index.apply(&[], vec![file("Other.png")], &[]);
+    assert_eq!(index.len_matching(&Query::new(None, "strasse")), 0);
+    assert_eq!(index.len_matching(&Query::new(None, "other")), 1);
+}
