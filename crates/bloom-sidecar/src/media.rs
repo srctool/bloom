@@ -26,15 +26,16 @@ const MAX_AS_IS: u64 = 3 * 1024 * 1024;
 /// The longer side of a scaled-down image: enough for a large window.
 const PREVIEW_EDGE: u32 = 2560;
 
-/// STOPGAP, remove when Croft v0.3.1 is out: Croft's stream answers a GET without a `Range`
-/// header with only this many bytes, so a picture over it would be cut off (srctool/croft#185).
-/// Larger images are sent as a scaled-down preview instead of the stream address.
-pub const CROFT_STREAM_CHUNK: u64 = 8 * 1024 * 1024;
+/// Largest file Croft's stream address answers without a `Range` header: up to this many bytes
+/// the whole file, above it `413` (Croft v0.3.2 and v0.4.0, `STREAM_WHOLE_MAX`, ADR-70). An
+/// `<img>` sends no `Range`, so an image over it can't be shown from the stream and gets a
+/// scaled-down preview instead. A video is read with ranges by the player, so its size doesn't
+/// matter. Check this against Croft's constant when the SDK moves.
+pub const CROFT_STREAM_WHOLE_MAX: u64 = 64 * 1024 * 1024;
 
-/// Whether the host's stream would cut this item off (see [`CROFT_STREAM_CHUNK`]). Only images:
-/// a video is read with ranges by the player.
-pub fn cut_by_stream(item: &Item) -> bool {
-    item.kind == MediaKind::Image && item.size > CROFT_STREAM_CHUNK
+/// Whether the host's stream can't serve this item to an `<img>` (see [`CROFT_STREAM_WHOLE_MAX`]).
+pub fn too_big_for_stream(item: &Item) -> bool {
+    item.kind == MediaKind::Image && item.size > CROFT_STREAM_WHOLE_MAX
 }
 
 #[derive(Deserialize)]
@@ -145,10 +146,14 @@ mod tests {
     }
 
     #[test]
-    fn stopgap_only_images_over_the_chunk_skip_the_stream() {
-        let chunk = CROFT_STREAM_CHUNK;
-        assert!(!cut_by_stream(&item(MediaKind::Image, chunk)));
-        assert!(cut_by_stream(&item(MediaKind::Image, chunk + 1)));
-        assert!(!cut_by_stream(&item(MediaKind::Video, chunk * 50)));
+    fn fr4_only_images_over_the_whole_file_limit_skip_the_stream() {
+        let max = CROFT_STREAM_WHOLE_MAX;
+        assert!(!too_big_for_stream(&item(
+            MediaKind::Image,
+            9 * 1024 * 1024
+        )));
+        assert!(!too_big_for_stream(&item(MediaKind::Image, max)));
+        assert!(too_big_for_stream(&item(MediaKind::Image, max + 1)));
+        assert!(!too_big_for_stream(&item(MediaKind::Video, max * 50)));
     }
 }

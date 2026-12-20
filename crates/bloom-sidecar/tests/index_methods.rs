@@ -480,7 +480,7 @@ fn noise(width: u32, height: u32, path: &std::path::Path) {
 }
 
 #[tokio::test]
-async fn fr4_stopgap_a_small_image_still_gets_the_host_stream_with_streaming() {
+async fn fr4_a_small_image_gets_the_host_stream() {
     let dir = tempfile::tempdir().unwrap();
     image::RgbImage::new(3, 2)
         .save(dir.path().join("a.png"))
@@ -496,11 +496,12 @@ async fn fr4_stopgap_a_small_image_still_gets_the_host_stream_with_streaming() {
 }
 
 #[tokio::test]
-async fn fr4_stopgap_an_image_over_the_streams_chunk_gets_a_preview_not_the_stream() {
+async fn fr4_an_image_between_8_and_64_mib_gets_the_host_stream() {
     let dir = tempfile::tempdir().unwrap();
-    // 3000 x 1500 noise is about 13 MB, over Croft's 8 MiB chunk (srctool/croft#185).
+    // 3000 x 1500 noise is about 13 MB: Croft 0.3.0 cut such a file off, 0.4.0 serves it whole.
     noise(3000, 1500, &dir.path().join("big.png"));
-    assert!(std::fs::metadata(dir.path().join("big.png")).unwrap().len() > 8 * 1024 * 1024);
+    let size = std::fs::metadata(dir.path().join("big.png")).unwrap().len();
+    assert!(size > 8 * 1024 * 1024 && size < 64 * 1024 * 1024);
     let mut host = ready(config(&dir)).await;
     let id = open(&mut host, "").await;
     let params = json!({ "indexId": id, "from": 0, "count": 100 });
@@ -508,8 +509,29 @@ async fn fr4_stopgap_an_image_over_the_streams_chunk_gets_a_preview_not_the_stre
 
     let args = json!({ "id": id_of(&page, "big.png") });
     let media = result("MediaResult", host.execute("bloom.media", args).await);
+    assert_eq!(media["url"], json!("http://127.0.0.1:1/s/1"));
+}
+
+#[tokio::test]
+async fn fr4_an_image_over_64_mib_gets_a_preview_not_the_stream() {
+    let dir = tempfile::tempdir().unwrap();
+    // 5000 x 5000 noise is about 75 MB, over Croft's whole-file limit for a plain GET.
+    noise(5000, 5000, &dir.path().join("huge.png"));
+    assert!(
+        std::fs::metadata(dir.path().join("huge.png"))
+            .unwrap()
+            .len()
+            > 64 * 1024 * 1024
+    );
+    let mut host = ready(config(&dir)).await;
+    let id = open(&mut host, "").await;
+    let params = json!({ "indexId": id, "from": 0, "count": 100 });
+    let page = result("ItemsResult", host.execute("bloom.items", params).await);
+
+    let args = json!({ "id": id_of(&page, "huge.png") });
+    let media = result("MediaResult", host.execute("bloom.media", args).await);
     let sent = data_bytes(media["url"].as_str().unwrap(), "image/webp");
     let preview = image::load_from_memory(&sent).unwrap();
-    assert_eq!((preview.width(), preview.height()), (2560, 1280));
+    assert_eq!((preview.width(), preview.height()), (2560, 2560));
     assert!(host.streamed.is_empty(), "the stream was never asked for");
 }
