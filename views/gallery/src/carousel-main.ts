@@ -15,6 +15,7 @@ import {
   EVERYTHING,
   type FolderState,
   followFolder,
+  followFullScreen,
   followTheme,
   GRID,
   type Handoff,
@@ -208,6 +209,10 @@ croft.ready.then(async ({ theme }) => {
     (ids) => preloads.keep(ids),
     images,
   );
+  followFullScreen(croft, viewer, (error) => {
+    report(error);
+    viewer.notice = "Full screen isn't available here.";
+  });
   viewer.addEventListener("bloom-original", () => {
     carousel.original().catch(report);
   });
