@@ -14,6 +14,7 @@ import {
   scrubFraction,
   scrubTime,
   speeds,
+  startsPan,
   togglePlay,
   volumeLevel,
 } from "./playback.js";
@@ -131,4 +132,18 @@ test("FR-9 All, Images or Loop leave a finished video where it is", () => {
   assert.equal(advanceAfterEnd("all", false, 3, 10), undefined);
   assert.equal(advanceAfterEnd("images", false, 3, 10), undefined);
   assert.equal(advanceAfterEnd("videos", true, 3, 10), undefined);
+});
+
+test("FR-9 a press on the video bar doesn't start a pan, so its buttons get their click", () => {
+  // From the stage a press on a button in the bar names the bar, which is a shadow host.
+  assert.equal(startsPan(0, ["bloom-controls", "div", "bloom-viewer"]), false);
+  assert.equal(startsPan(0, ["button", "bloom-controls", "div"]), false);
+  assert.equal(startsPan(0, ["input", "bloom-controls"]), false, "the scrub and volume sliders");
+});
+
+test("FR-9 a press on the picture or the empty stage still pans, and only with the main button", () => {
+  assert.equal(startsPan(0, ["img", "div"]), true);
+  assert.equal(startsPan(0, ["div"]), true);
+  assert.equal(startsPan(2, ["img", "div"]), false);
+  assert.equal(startsPan(0, ["video", "div"]), false, "the video itself plays and pauses on click");
 });
