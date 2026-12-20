@@ -89,6 +89,14 @@ export {
   togglePlay,
   volumeLevel,
 } from "./playback.js";
+export {
+  KEEP_READY,
+  type Loading,
+  PRELOAD_EACH_SIDE,
+  PRELOADS_AT_ONCE,
+  Preloader,
+  type Start,
+} from "./preload.js";
 export { scanMessage } from "./scan.js";
 export { type Scoped, type ScopedSidecar, scoped, scopedSidecar } from "./scope.js";
 export { fakeSidecar, type Host, hostSidecar, type Sidecar } from "./sidecar.js";

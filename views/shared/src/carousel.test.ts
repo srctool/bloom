@@ -183,19 +183,61 @@ test("FR-8 a filter that drops the shown file stays near it; one that leaves not
   assert.equal(carousel.position, undefined);
 });
 
-test("NFR-4 after a filter the neighbours in the filtered order are loaded ahead, not the dropped ones", async () => {
-  const { names, carousel, preloaded } = fakes(["a", "b", "c", "d", "e", "f"]);
-  await carousel.folder("1", 6);
+test("NFR-4 after a filter the five on each side in the filtered order are loaded ahead, not the dropped ones", async () => {
+  const all = "abcdefghijklmnop".split("");
+  const { names, carousel, preloaded } = fakes([...all]);
+  await carousel.folder("1", all.length);
   await carousel.open(0);
+  assert.deepEqual(preloaded, ["a", "b", "c", "d", "e", "f"], "five ahead of the shown one");
   preloaded.length = 0;
-  names.splice(0, names.length, "a", "d", "f");
-  await carousel.folder("2", 3);
-  // d was already held from before the filter; f is new to the neighbours and is loaded ahead.
-  assert.ok(preloaded.includes("f"), "the next ones are ready");
-  assert.ok(
-    !preloaded.includes("b") && !preloaded.includes("c"),
-    "the dropped ones are not fetched",
-  );
+  // Only a and the last five remain: k..p.
+  names.splice(0, names.length, "a", "k", "l", "m", "n", "o", "p");
+  await carousel.folder("2", names.length);
+  assert.deepEqual(preloaded, ["k", "l", "m", "n", "o"], "the new neighbours, nearest first");
+  assert.ok(!preloaded.some((id) => "bcdef".includes(id)), "the dropped ones aren't fetched");
   await carousel.step(1);
-  assert.deepEqual(carousel.media, { url: "u:d" }, "so the step shows at once");
+  assert.deepEqual(carousel.media, { url: "u:k" }, "so the step shows at once");
+});
+
+test("NFR-4 the carousel tells what is in range, so the rest of the preloading stops", async () => {
+  const told: string[][] = [];
+  const names = "abcdefghijklmn".split("");
+  const base = fakes(names);
+  void base;
+  const sidecar = fakeSidecar({
+    "bloom.items": (params) => {
+      const { from, count } = params as { from: number; count: number };
+      return {
+        items: names.slice(from, from + count).map((id) => ({
+          id,
+          section: "",
+          name: id,
+          kind: id === "c" ? "video" : "image",
+          size: 1,
+          mtime: 0,
+        })),
+      };
+    },
+    "bloom.media": (params) => ({ url: `u:${(params as { id: string }).id}` }),
+    "bloom.position": () => ({ index: 0 }),
+  });
+  const carousel = new Carousel(
+    sidecar,
+    { load: async () => ({ cancel: async () => {} }) },
+    () => {},
+    () => {},
+    undefined,
+    (ids) => told.push(ids),
+  );
+  await carousel.folder("1", names.length);
+  await carousel.open(6);
+  const last = told.at(-1) ?? [];
+  assert.deepEqual(
+    last.slice(0, 3),
+    ["g", "h", "f"],
+    "nearest first, the next before the previous",
+  );
+  assert.equal(last.length, 10, "five each side and the shown one, less the video c");
+  await carousel.open(0);
+  assert.ok(!(told.at(-1) ?? []).includes("c"), "a video is never preloaded as a picture");
 });

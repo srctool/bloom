@@ -29,13 +29,21 @@ export function around(position: number, total: number, radius: number): number[
 export class MediaUrls {
   #sidecar: Sidecar;
   #preload: (id: string, url: string) => void;
+  /** Told which pictures are in range before their addresses are asked for. */
+  #inRange: ((ids: string[]) => void) | undefined;
   #changed: () => void;
   /** Oldest first. */
   #held = new Map<string, Media>();
   /** Raised with each `want`, which makes the one before it stop. */
   #turn = 0;
 
-  constructor(sidecar: Sidecar, preload: (id: string, url: string) => void, changed: () => void) {
+  constructor(
+    sidecar: Sidecar,
+    preload: (id: string, url: string) => void,
+    changed: () => void,
+    keep?: (ids: string[]) => void,
+  ) {
+    this.#inRange = keep;
     this.#sidecar = sidecar;
     this.#preload = preload;
     this.#changed = changed;
@@ -53,6 +61,7 @@ export class MediaUrls {
   /** Gets the addresses of `items`, the shown one first. */
   async want(items: readonly Item[]): Promise<void> {
     const turn = ++this.#turn;
+    this.#inRange?.(items.filter((item) => item.kind === "image").map((item) => item.id));
     for (const item of items) {
       if (turn !== this.#turn) return;
       const held = this.#held.get(item.id);
