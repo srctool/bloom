@@ -76,5 +76,32 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          missing=$(git log --no-merges --format='%H %(trailers:key=Signed-off-by)' "origin/$BASE_REF..$HEAD_SHA" | awk 'NF==1{print $1}')
-          if [ -n "$missing" ]; then echo "Commits without Signed-off-by:"; echo "$missing"; exit 1; fi
+          # A commit with no sign-off of its own is accepted when a DCO remediation
+          # commit in the same range signs it off: that commit's message says
+          # "hereby add my Signed-off-by to this commit: <sha>", carries a
+          # Signed-off-by for the author's email, and is by that author. Why: the
+          # DCO app's remediation format, used for commits that were merged
+          # without sign-off (no history rewrite). Cost if wrong: a remediation
+          # commit by the same author could cover a commit it wasn't meant for.
+          commits=$(git log --no-merges --format=%H "origin/$BASE_REF..$HEAD_SHA")
+          missing=""
+          for sha in $commits; do
+            if git log -1 --format=%B "$sha" | grep -q '^Signed-off-by: '; then continue; fi
+            author=$(git log -1 --format=%ae "$sha")
+            covered=no
+            for rem in $commits; do
+              body=$(git log -1 --format=%B "$rem")
+              if printf '%s\n' "$body" | grep -qF "hereby add my Signed-off-by to this commit: $sha" \
+                && printf '%s\n' "$body" | grep '^Signed-off-by: ' | grep -qF "<$author>" \
+                && [ "$(git log -1 --format=%ae "$rem")" = "$author" ]; then
+                covered=yes
+                break
+              fi
+            done
+            if [ "$covered" = no ]; then missing="$missing $sha"; fi
+          done
+          if [ -n "$missing" ]; then
+            echo "Commits without Signed-off-by (and no remediation commit signs them off):"
+            for sha in $missing; do git log -1 --format='%H %s' "$sha"; done
+            exit 1
+          fi
