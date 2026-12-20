@@ -241,3 +241,11 @@ test("NFR-4 the carousel tells what is in range, so the rest of the preloading s
   await carousel.open(0);
   assert.ok(!(told.at(-1) ?? []).includes("c"), "a video is never preloaded as a picture");
 });
+
+test("FR-8 stepping past the filtered end stays on the last item, so autoplay can't wrap", async () => {
+  const { carousel } = fakes(["a", "b"]);
+  await carousel.folder("1", 2);
+  await carousel.open(1);
+  await carousel.step(1);
+  assert.deepEqual(shown(carousel), [1, "b"]);
+});

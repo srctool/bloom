@@ -7,6 +7,7 @@
  * user asks for; `Carousel` decides which item that is.
  */
 import {
+  advanceAfterEnd,
   cannotShow,
   centreFor,
   EVERYTHING,
@@ -28,7 +29,6 @@ import {
   zoomed,
 } from "@srctool/bloom-shared";
 import { css, html, LitElement, nothing, type PropertyValues } from "lit";
-import { keyed } from "lit/directives/keyed.js";
 import { repeat } from "lit/directives/repeat.js";
 import "./controls.js";
 import "./info.js";
@@ -381,6 +381,7 @@ export class BloomViewer extends LitElement {
   }
 
   override updated(changed: PropertyValues) {
+    if (this.item?.kind !== "video") this.#continue = false;
     const player = this.#video ?? undefined;
     if (player !== this.player) this.player = player;
     // A step glides; a changed total (a filter, files found) jumps, so it never chases a moving end.
@@ -591,10 +592,26 @@ export class BloomViewer extends LitElement {
   }
 
   /** The webview's own controls are off: `bloom-controls` is the one bar for all of them (FR-9). */
+  /** Set when a video ended and the carousel moved on: the next one starts by itself. */
+  #continue = false;
+
+  #ended() {
+    const next = advanceAfterEnd(this.query.filter, this.loop, this.position, this.total);
+    if (next === undefined) return;
+    this.#continue = true;
+    this.#emit("bloom-step", next);
+  }
+
+  #resume(video: HTMLVideoElement) {
+    if (!this.#continue) return;
+    this.#continue = false;
+    togglePlay(video);
+  }
+
   #player(url: string, name: string) {
-    return keyed(
-      url,
-      html`<video
+    // Not keyed by the address: the same element takes the next video, so a picture-in-picture
+    // window keeps playing across the step (#96).
+    return html`<video
         src=${url}
         aria-label=${name}
         playsinline
@@ -612,7 +629,11 @@ export class BloomViewer extends LitElement {
           this.played = { url, width, height, durationMs: duration * 1000 };
         }}
         @click=${(event: Event) => togglePlay(event.target as HTMLVideoElement)}
-        @loadeddata=${this.#arrived}
+        @loadeddata=${(event: Event) => {
+          this.#arrived();
+          this.#resume(event.target as HTMLVideoElement);
+        }}
+        @ended=${() => this.#ended()}
         @canplay=${this.#arrived}
         @playing=${this.#arrived}
         @waiting=${this.#waiting}
@@ -620,8 +641,7 @@ export class BloomViewer extends LitElement {
         @ratechange=${(event: Event) => {
           this.speed = (event.target as HTMLVideoElement).playbackRate;
         }}
-      ></video>`,
-    );
+      ></video>`;
   }
 
   #picture() {

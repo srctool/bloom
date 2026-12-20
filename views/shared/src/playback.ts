@@ -76,3 +76,18 @@ export function canFloat(
     typeof video.requestPictureInPicture === "function"
   );
 }
+
+/**
+ * How far the carousel moves when a video ends, or `undefined` for staying: only with the Videos
+ * filter, with Loop off, and not past the last of the filtered items (no wrap-around). Everything
+ * else (All, Images, Loop, the end of the list) leaves a finished video where it is (FR-9, #96).
+ */
+export function advanceAfterEnd(
+  filter: string,
+  loop: boolean,
+  position: number,
+  total: number,
+): 1 | undefined {
+  if (filter !== "videos" || loop) return undefined;
+  return position < total - 1 ? 1 : undefined;
+}
