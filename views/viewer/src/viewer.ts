@@ -13,6 +13,7 @@ import {
   fitted,
   inView,
   keptByControl,
+  loadingLabel,
   type Media,
   type Played,
   panned,
@@ -21,6 +22,7 @@ import {
   type StripEntry,
   scrollFor,
   togglePlay,
+  waitingForImage,
   type Zoom,
   zoomed,
 } from "@srctool/bloom-shared";
@@ -147,15 +149,26 @@ export class BloomViewer extends LitElement {
     .stage img {
       border-radius: var(--camo-shape-medium, 8px);
     }
+    /* The ring in the middle while the big picture isn't here yet (#91); the corner one is for
+       a file that is slow to start. */
     .loading {
       position: absolute;
       top: 50%;
       left: 50%;
-      max-width: 80%;
-      max-height: 80%;
+      width: 36px;
+      height: 36px;
+      box-sizing: border-box;
       translate: -50% -50%;
-      border-radius: var(--camo-shape-medium, 8px);
-      background: var(--camo-color-surface-container, ButtonFace);
+      border: 3px solid var(--camo-color-outline-variant, ButtonBorder);
+      border-top-color: var(--camo-color-primary, Highlight);
+      border-radius: 50%;
+      animation: turn 0.8s linear infinite;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .loading,
+      .spinner {
+        animation-duration: 3s;
+      }
     }
     .stage img {
       position: absolute;
@@ -599,15 +612,13 @@ export class BloomViewer extends LitElement {
     const { picture, item, media } = this;
     const zoom = this.#zoom;
     const failed = this.broken || (media && "error" in media);
-    // Until the file is here a quiet placeholder of the picture's shape stands in, and the sharp
-    // picture replaces it in one step: no soft thumbnail that sharpens (#76).
-    if (item?.kind === "image" && !failed && (!picture || picture.url !== this.#url)) {
-      const shape = item.width && item.height ? `${item.width} / ${item.height}` : "4 / 3";
+    // Until the file is here a ring turns in the middle, and the sharp picture replaces it in one
+    // step: no skeleton in the picture's shape and no soft thumbnail (#76, #91).
+    if (waitingForImage(item?.kind, !!failed, picture?.url, this.#url)) {
       return html`<div
         class="loading"
         role="progressbar"
-        aria-label="Loading ${item.name}"
-        style="aspect-ratio:${shape};width:min(80%, 70vh)"
+        aria-label=${loadingLabel(item?.name ?? "")}
       ></div>`;
     }
     if (picture && zoom) {
