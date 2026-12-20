@@ -1,0 +1,334 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright (C) 2026 Bloom contributors
+
+/**
+ * The carousel view: the second workbench layout (ADR-68, #64). It follows the same folder through
+ * its own index, and what the grid hands over with the switch (the item, the filter, the folder)
+ * decides what it shows first.
+ */
+import type { FilterEvent, IndexChanged, Item, PositionResult } from "@srctool/bloom-protocol";
+import {
+  CAROUSEL,
+  Carousel,
+  connectView,
+  copyPath,
+  EVERYTHING,
+  type FolderState,
+  followFolder,
+  followTheme,
+  GRID,
+  type Handoff,
+  hostImages,
+  hostSidecar,
+  INFO_WIDTH,
+  ItemInfo,
+  isInfoShortcut,
+  openWith,
+  type Played,
+  Preloader,
+  type Range,
+  readLayout,
+  rename,
+  restoredTree,
+  reveal,
+  sameQuery,
+  scoped,
+  scopedSidecar,
+  switchTo,
+  ThumbCache,
+  thumbLoader,
+  trash,
+} from "@srctool/bloom-shared";
+import { writeClipboard } from "./clipboard.js";
+import { chromeStyle, drawer } from "./drawer.js";
+import "./menu.js";
+import "@srctool/bloom-viewer";
+import type { BloomViewer } from "@srctool/bloom-viewer";
+
+document.body.style.margin = "0";
+document.body.style.background = "var(--camo-color-surface, Canvas)";
+document.body.style.color = "var(--camo-color-on-surface, CanvasText)";
+document.head.append(chromeStyle());
+
+const frame = document.createElement("div");
+frame.className = "frame";
+const main = document.createElement("div");
+main.className = "main";
+const viewer = document.createElement("bloom-viewer") as BloomViewer;
+// The folder tree is the grid's: the carousel only has its info panel (FR-10).
+viewer.noTree = true;
+main.append(viewer);
+const menu = document.createElement("bloom-menu");
+menu.hidden = true;
+document.body.append(menu);
+const infoPanel = document.createElement("bloom-info");
+
+let tell = () => {};
+const details = drawer(
+  { frame, bar: () => viewer },
+  "right",
+  "Info panel",
+  infoPanel,
+  "info",
+  INFO_WIDTH,
+  () => {
+    viewer.infoVisible = details.dock.visible;
+    viewer.infoPeeking = details.dock.peeking && !details.dock.takesSpace;
+    tell();
+  },
+);
+frame.append(main, details.divider, details.side);
+document.body.append(frame);
+details.watchNarrow();
+for (const [event, run] of [
+  ["bloom-info-enter", () => details.dock.enter()],
+  ["bloom-info-leave", () => details.dock.leave()],
+  ["bloom-info-click", () => details.dock.click()],
+] as const) {
+  viewer.addEventListener(event, run);
+}
+document.addEventListener(
+  "keydown",
+  (event) => {
+    if (isInfoShortcut(event)) {
+      event.preventDefault();
+      event.stopPropagation();
+      details.dock.click();
+    } else if (event.key === "Escape" && details.dock.escape()) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  },
+  true,
+);
+
+const croft = connectView();
+
+// The info panel's docking and width are this view's state, which the host keeps (FR-10).
+croft.handle("lifecycle.saveState", () => ({
+  state: { info: { docked: details.dock.docked, width: details.width } },
+}));
+croft.handle("lifecycle.restoreState", (params) => {
+  const saved = (params as { state?: { info?: { docked?: boolean; width?: number } } }).state;
+  const panel = restoredTree({ width: INFO_WIDTH, ...saved?.info });
+  details.setWidth(panel.width);
+  details.dock.restore(panel.docked);
+  return null;
+});
+
+croft.ready.then(async ({ theme }) => {
+  await followTheme(croft, document.documentElement.style, theme);
+  const whole = hostSidecar(croft);
+  const sidecar = scopedSidecar(whole);
+  const thumbs = await thumbLoader(croft, sidecar);
+  const images = hostImages(croft);
+  const report = (error: unknown) => console.error(error);
+
+  // Pictures beside the shown one load in the background at the lowest priority, two at a time,
+  // nearest first; a jump drops the ones out of range. Kept decoded: an image only started would
+  // be dropped and decoded again when the carousel steps onto it (#69 C, #94).
+  const preloads = new Preloader((_id, url) => {
+    const image = new Image();
+    image.fetchPriority = "low";
+    image.src = url;
+    return {
+      done: image.decode().catch(() => {}),
+      // Letting go of the address stops a load still under way.
+      cancel: () => image.removeAttribute("src"),
+    };
+  });
+  const info = new ItemInfo(sidecar, () => {
+    infoPanel.info = info.value;
+  });
+  tell = () => {
+    const id = details.dock.visible ? carousel.item?.id : undefined;
+    infoPanel.empty = id === undefined;
+    info.show(id).catch(report);
+  };
+  viewer.addEventListener("bloom-played", (event) => {
+    infoPanel.played = (event as CustomEvent<Played | undefined>).detail;
+  });
+
+  /** The carousel layout is the one showing; otherwise nothing is loaded or played here. */
+  let active = false;
+  let query: FilterEvent = EVERYTHING;
+  let scope: string | undefined;
+  let latest: (FolderState & { kind: "walking" | "ready" }) | undefined;
+  let shown = "";
+  /** The item the grid handed over, opened once the index has it. */
+  let wantOpen: string | undefined;
+
+  const carousel: Carousel = new Carousel(
+    sidecar,
+    thumbs,
+    (id, url) => preloads.preload(id, url),
+    () => {
+      if (carousel.position === undefined) {
+        // A video must not keep playing behind the grid.
+        viewer.item = undefined;
+        viewer.media = undefined;
+        viewer.strip = [];
+        tell();
+        return;
+      }
+      viewer.position = carousel.position;
+      viewer.total = carousel.total;
+      viewer.item = carousel.item;
+      viewer.media = carousel.media;
+      viewer.thumb = carousel.thumb;
+      viewer.strip = carousel.strip();
+      tell();
+    },
+    new ThumbCache(),
+    (ids) => preloads.keep(ids),
+    images,
+  );
+  viewer.addEventListener("bloom-original", () => {
+    carousel.original().catch(report);
+  });
+  viewer.addEventListener("bloom-range", (event) => {
+    carousel.see((event as CustomEvent<Range>).detail).catch(report);
+  });
+  viewer.addEventListener("bloom-step", (event) => {
+    carousel.step((event as CustomEvent<number>).detail).catch(report);
+  });
+  viewer.addEventListener("bloom-goto", (event) => {
+    carousel.open((event as CustomEvent<number>).detail).catch(report);
+    // The button just used may leave the filmstrip; keep the keys working.
+    viewer.focus();
+  });
+  // Back to the grid, with the same files and filter and this item in view (FR-8).
+  const leave = () => {
+    const handoff: Handoff = { id: carousel.item?.id, query, scope };
+    active = false;
+    carousel.close();
+    switchTo(croft, GRID, handoff).catch(report);
+  };
+  viewer.addEventListener("bloom-close", leave);
+
+  // The context menu and ⌘⌫ (FR-12).
+  let target: Item | undefined;
+  const toTrash = (item: Item | undefined) => {
+    if (item) trash(croft, item).catch(report);
+  };
+  viewer.addEventListener("bloom-menu", (event) => {
+    const { x, y } = (event as CustomEvent<{ x: number; y: number }>).detail;
+    target = carousel.item;
+    if (!target) return;
+    const entries = [
+      { id: "reveal", label: "Reveal" },
+      { id: "with", label: "Open With…" },
+      { id: "copy", label: "Copy Path" },
+      { id: "rename", label: "Rename…" },
+      { id: "trash", label: "Move to Trash…" },
+    ];
+    menu.open(x, y, entries).catch(report);
+  });
+  viewer.addEventListener("bloom-trash", () => toTrash(carousel.item));
+  menu.addEventListener("bloom-choose", (event) => {
+    if (!target) return;
+    const chosen = (event as CustomEvent<string>).detail;
+    if (chosen === "reveal") reveal(croft, target).catch(report);
+    else if (chosen === "with") openWith(croft, target).catch(report);
+    else if (chosen === "copy") copyPath(croft, target, writeClipboard).catch(report);
+    else if (chosen === "rename") rename(croft, target).catch(report);
+    else if (chosen === "trash") toTrash(target);
+  });
+
+  /** Opens what was handed over (or the first item) once the index can say where it is. */
+  const settle = async () => {
+    if (!active || !latest || carousel.total === 0) return;
+    const id = wantOpen;
+    if (id === undefined) {
+      if (carousel.position === undefined) await carousel.open(0);
+      return;
+    }
+    try {
+      const params = { indexId: latest.indexId, id };
+      const { index } = (await sidecar.call("bloom.position", params)) as PositionResult;
+      if (wantOpen !== id) return;
+      wantOpen = undefined;
+      await carousel.open(index);
+    } catch {
+      // Still walking: the next folder update tries again. Once it is done the item isn't
+      // there (the filter hides it, or it was moved), so the first one opens.
+      if (latest.kind === "ready" && wantOpen === id) {
+        wantOpen = undefined;
+        await carousel.open(0);
+      }
+    }
+    viewer.updateComplete.then(() => viewer.focus());
+  };
+
+  const show = (change?: IndexChanged) => {
+    if (!latest) return;
+    const view = scoped(latest.sections, scope);
+    sidecar.to(view.from, view.total);
+    const now = `${latest.indexId}:${view.from}:${view.total}`;
+    if (now === shown && !change) {
+      settle().catch(report);
+      return;
+    }
+    shown = now;
+    const stale = change && [...change.added, ...change.renamed].map((each) => each.id);
+    carousel.folder(latest.indexId, view.total, stale).then(settle).catch(report);
+    if (stale && carousel.item && stale.includes(carousel.item.id)) info.refresh().catch(report);
+  };
+
+  const following = followFolder(croft, whole, (folder, change) => {
+    if (folder.kind === "failed") return;
+    latest = folder;
+    show(change);
+  });
+
+  /** Another filter or folder: the old index's positions mean nothing, so nothing is shown from it. */
+  const restart = () => {
+    latest = undefined;
+    shown = "";
+    carousel.close();
+    carousel.reset();
+  };
+  const take = (handoff: Handoff) => {
+    active = true;
+    wantOpen = handoff.id;
+    if (handoff.scope !== scope) {
+      scope = handoff.scope;
+      restart();
+    }
+    if (handoff.query && !sameQuery(handoff.query, query)) {
+      query = handoff.query;
+      viewer.query = query;
+      restart();
+      following.then((folder) => folder.query(query)).catch(report);
+      return;
+    }
+    show();
+  };
+  croft.onNotification("workbench.layoutChanged", (params) => {
+    const layout = readLayout(params);
+    if (!layout) return;
+    if (layout.layoutId === CAROUSEL) take(layout.handoff);
+    else {
+      // Another layout is showing (also when the host's switcher chose it): stop here.
+      active = false;
+      wantOpen = undefined;
+      carousel.close();
+    }
+  });
+  // The "Show" choice here is the grid's too: it travels back with the switch (#13).
+  viewer.addEventListener("bloom-show", (event) => {
+    query = { ...query, filter: (event as CustomEvent<FilterEvent["filter"]>).detail };
+    viewer.query = query;
+    shown = "";
+    following.then((folder) => folder.query(query)).catch(report);
+  });
+
+  // Opened by the host's own switcher there is no handoff: start on the first item.
+  try {
+    const current = (await croft.request("workbench.current")) as { layoutId?: string } | null;
+    if (current?.layoutId === CAROUSEL) take({});
+  } catch {
+    // A host without layouts: the grid is all there is.
+  }
+  await following;
+});

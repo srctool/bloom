@@ -68,6 +68,7 @@ interface Picture {
 export class BloomViewer extends LitElement {
   static override properties = {
     treeOpen: { type: Boolean },
+    noTree: { type: Boolean },
     treePeeking: { type: Boolean },
     infoVisible: { type: Boolean },
     infoPeeking: { type: Boolean },
@@ -289,6 +290,8 @@ export class BloomViewer extends LitElement {
 
   /** Whether the folder tree is showing, docked or peeking. */
   declare treeOpen: boolean;
+  /** The carousel view has no folder tree to toggle (#64). */
+  declare noTree: boolean;
   /** The tree is open as a peek only: its toggle then reads as a tab joined to it. */
   declare treePeeking: boolean;
   /** The info panel is showing, docked or peeking. */
@@ -339,6 +342,7 @@ export class BloomViewer extends LitElement {
   constructor() {
     super();
     this.treeOpen = false;
+    this.noTree = false;
     this.treePeeking = false;
     this.infoVisible = false;
     this.infoPeeking = false;
@@ -733,7 +737,10 @@ export class BloomViewer extends LitElement {
     const place = `${this.position + 1} of ${this.total}`;
     return html`<header class="bar">
         <!-- The same toggle as the grid's; the gallery's view decides what it does (FR-6). -->
-        <button
+        ${
+          this.noTree
+            ? nothing
+            : html`<button
           class=${this.treePeeking ? "icon tab" : "icon"}
           data-toggle="tree"
           aria-label="Folders"
@@ -747,7 +754,8 @@ export class BloomViewer extends LitElement {
           @click=${() => this.#emit("bloom-tree-click")}
         >
           ${SIDEBAR}
-        </button>
+        </button>`
+        }
         <div class="group" role="group" aria-label="View">
           <button
             class="icon"
