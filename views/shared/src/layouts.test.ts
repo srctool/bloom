@@ -140,3 +140,23 @@ test("FR-6 a switch that arrives before the view is ready is kept, and the lates
     "nothing waiting",
   );
 });
+
+test("FR-6 the folder tree's docking and width travel with the switch, kept within its limits", async () => {
+  assert.deepEqual(readHandoff({ tree: { docked: true, width: 300 } }), {
+    tree: { docked: true, width: 300 },
+  });
+  assert.equal(readHandoff({ tree: { docked: "yes", width: 99999 } }).tree?.docked, false);
+  assert.ok((readHandoff({ tree: { docked: true, width: 99999 } }).tree?.width ?? 0) < 99999);
+  const calls: unknown[] = [];
+  const host = {
+    async request(method: string, params?: unknown) {
+      calls.push([method, params]);
+      return null;
+    },
+  };
+  await switchTo(host, CAROUSEL, { id: "a", tree: { docked: true, width: 280 } });
+  assert.deepEqual(calls[0], [
+    "workbench.setLayout",
+    { layoutId: "carousel", params: { id: "a", tree: { docked: true, width: 280 } } },
+  ]);
+});
