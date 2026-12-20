@@ -8,9 +8,11 @@
  */
 import {
   cannotShow,
+  centreFor,
   EVERYTHING,
   type FilterEvent,
   fitted,
+  Glider,
   inView,
   keptByControl,
   loadingLabel,
@@ -20,7 +22,6 @@ import {
   type Range,
   SHOWS,
   type StripEntry,
-  scrollFor,
   togglePlay,
   waitingForImage,
   type Zoom,
@@ -325,7 +326,7 @@ export class BloomViewer extends LitElement {
   #drag: { x: number; y: number } | undefined;
   #resize = new ResizeObserver((entries) => {
     for (const entry of entries) {
-      if (entry.target.classList.contains("strip")) this.#follow();
+      if (entry.target.classList.contains("strip")) this.#follow(true);
       else {
         this.#box = entry.contentRect;
         this.requestUpdate();
@@ -382,7 +383,8 @@ export class BloomViewer extends LitElement {
   override updated(changed: PropertyValues) {
     const player = this.#video ?? undefined;
     if (player !== this.player) this.player = player;
-    if (changed.has("position") || changed.has("total")) this.#follow();
+    // A step glides; a changed total (a filter, files found) jumps, so it never chases a moving end.
+    if (changed.has("position") || changed.has("total")) this.#follow(!changed.has("position"));
     if (changed.has("played") || changed.has("item") || changed.has("media")) {
       // The panel lives outside this view: tell it what the player measured for this file.
       const played = this.played && this.played.url === this.#url ? this.played : undefined;
@@ -390,12 +392,25 @@ export class BloomViewer extends LitElement {
     }
   }
 
-  /** Keeps the shown item in view in the strip; scrolling by hand leaves it where it is. */
-  #follow() {
+  /** The strip's glide: it keeps the shown item in the middle, as Finder's does (#92). */
+  #glider = new Glider(
+    () => this.renderRoot.querySelector<HTMLElement>(".strip")?.scrollLeft ?? 0,
+    (x) => {
+      const strip = this.renderRoot.querySelector<HTMLElement>(".strip");
+      if (strip) strip.scrollLeft = x;
+    },
+    {
+      frame: (run) => requestAnimationFrame(run),
+      cancel: (handle) => cancelAnimationFrame(handle),
+    },
+    () => matchMedia("(prefers-reduced-motion: reduce)").matches,
+  );
+
+  /** Glides the strip to the shown item; a new size or item count only jumps, never glides. */
+  #follow(jump = false) {
     const strip = this.renderRoot.querySelector<HTMLElement>(".strip");
     if (!strip?.clientWidth) return;
-    const to = scrollFor(this.position, strip.scrollLeft, strip.clientWidth, CELL);
-    if (to !== undefined) strip.scrollLeft = to;
+    this.#glider.to(centreFor(this.position, strip.clientWidth, CELL, this.total), jump);
     this.#see();
   }
 
@@ -412,6 +427,7 @@ export class BloomViewer extends LitElement {
     document.removeEventListener("fullscreenchange", this.#fullChanged);
     this.#resize.disconnect();
     clearTimeout(this.#timer);
+    this.#glider.stop();
     super.disconnectedCallback();
   }
 
@@ -772,6 +788,7 @@ export class BloomViewer extends LitElement {
         @scroll=${this.#see}
         @wheel=${(event: WheelEvent) => {
           // A mouse wheel only turns one way: let it slide the strip.
+          this.#glider.stop();
           if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
           (event.currentTarget as Element).scrollLeft += event.deltaY;
           event.preventDefault();
