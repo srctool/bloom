@@ -90,7 +90,7 @@ export class BloomViewer extends LitElement {
     query: { attribute: false },
     played: { state: true },
     player: { state: true },
-    fullscreen: { state: true },
+    fullscreen: { type: Boolean },
   };
 
   static override styles = [
@@ -312,7 +312,7 @@ export class BloomViewer extends LitElement {
   declare private view: Zoom | undefined;
   declare private slow: boolean;
   declare private broken: boolean;
-  declare private notice: string;
+  declare notice: string;
   /** Loop and speed stay as chosen from one video to the next. */
   declare private loop: boolean;
   declare private speed: number;
@@ -320,7 +320,7 @@ export class BloomViewer extends LitElement {
   declare query: FilterEvent;
   /** The `<video>` on screen, which the control bar drives. */
   declare private player: HTMLVideoElement | undefined;
-  declare private fullscreen: boolean;
+  declare fullscreen: boolean;
   /** The video on screen, once the player knows its size and length. */
   declare private played: (Played & { url: string }) | undefined;
 
@@ -372,12 +372,7 @@ export class BloomViewer extends LitElement {
     super.connectedCallback();
     // Focusable, to take the keys. Not in the constructor: an element may not add attributes there.
     this.tabIndex = -1;
-    document.addEventListener("fullscreenchange", this.#fullChanged);
   }
-
-  readonly #fullChanged = () => {
-    this.fullscreen = document.fullscreenElement !== null;
-  };
 
   override firstUpdated() {
     for (const each of this.renderRoot.querySelectorAll(".stage, .strip")) {
@@ -430,7 +425,6 @@ export class BloomViewer extends LitElement {
   }
 
   override disconnectedCallback() {
-    document.removeEventListener("fullscreenchange", this.#fullChanged);
     this.#resize.disconnect();
     clearTimeout(this.#timer);
     this.#glider.stop();
@@ -559,14 +553,13 @@ export class BloomViewer extends LitElement {
     if (zoom && this.picture) this.view = panned(zoom, dx, dy, this.picture, this.#box);
   }
 
-  async #fullScreen() {
-    try {
-      if (document.fullscreenElement) await document.exitFullscreen();
-      else await this.requestFullscreen();
-    } catch {
-      // The host's sandbox decides; plugin API v0 has no call of its own for this.
-      this.notice = "Full screen isn't available here.";
-    }
+  /**
+   * The frame has no `allow="fullscreen"`, so the element's own request would be refused. The host
+   * does it (`ui.setFullScreen`); the page that owns the call listens for this event and sets
+   * `fullscreen` back when the host says the state changed.
+   */
+  #fullScreen() {
+    this.#emit("bloom-fullscreen-set", { on: !this.fullscreen });
   }
 
   #keydown(event: KeyboardEvent) {
