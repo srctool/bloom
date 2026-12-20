@@ -1,8 +1,8 @@
 # Bloom's manifest. Reference: Croft's Plugin Model; Bloom's essentials in docs/design/05 - Development.md.
 id = "srctool.bloom"
 name = "Bloom"
-version = "0.1.0"
-api = "^0.1"
+version = "0.2.0"
+api = "^0.5"
 license = "MPL-2.0"
 icon = "icon.svg"
 
@@ -17,6 +17,10 @@ keepAlive = false
 id = "gallery"
 required = true
 memory = { views = "100MB", sidecar = "60MB" }
+# Writing the project is for Rename and Move to Trash only, both through the host (NFR-6); the
+# clipboard is written by Copy Path. `direct` lets the sidecar walk and decode the files where
+# they are (ADR-64).
+permissions = { fs = { read = ["project"], write = ["project"], direct = ["project"] }, clipboard = ["write"] }
 
 [[parts]]
 id = "viewer"
@@ -24,21 +28,96 @@ required = true
 
 [[parts]]
 id = "video"
+# Picture-in-picture needs the frame to allow it; Croft sets that from this permission (#107).
+permissions = { ui = { pictureInPicture = true } }
 
 [[parts]]
 id = "formats"            # any format through FFmpeg (BL-5)
 memory = { sidecar = "40MB" }
 permissions = { process = ["ffmpeg", "ffprobe"], network = ["github.com", "objects.githubusercontent.com"] }
 
+[[contributes.views]]
+id = "gallery"
+part = "gallery"
+area = "main"
+title = "Bloom"
+entry = "views/gallery/dist/index.html"
+
+# The grid and the carousel are two layouts of the gallery part, each a view of its own (ADR-68,
+# #64): the host switches between them and remembers the layout per project. Both are in the
+# gallery part, so they have its permissions and no new one is asked for.
+[[contributes.views]]
+id = "carousel"
+part = "gallery"
+area = "main"
+title = "Bloom carousel"
+entry = "views/gallery/dist/carousel.html"
+
+# The folder tree is drawn inside the grid view (FR-6): a peek lies over the grid, which a side
+# view can't do, and today's host can neither hide a side view nor tell it its width.
+[workbench]
+layout = ["main:gallery"]
+
+[[contributes.workbench.layouts]]
+id = "grid"
+part = "gallery"
+title = "Grid"
+views = ["main:gallery"]
+
+[[contributes.workbench.layouts]]
+id = "carousel"
+part = "gallery"
+title = "Carousel"
+views = ["main:carousel"]
+
+# Views call the sidecar through commands until plugin API v0 defines another way.
+[[contributes.commands]]
+id = "bloom.open"
+part = "gallery"
+title = "Open in Bloom"
+
+[[contributes.commands]]
+id = "bloom.items"
+part = "gallery"
+title = "Bloom: List Items"
+
+[[contributes.commands]]
+id = "bloom.position"
+part = "gallery"
+title = "Bloom: Find Item"
+
+[[contributes.commands]]
+id = "bloom.thumbs"
+part = "gallery"
+title = "Bloom: Make Thumbnails"
+
+[[contributes.commands]]
+id = "bloom.thumbs.cancel"
+part = "gallery"
+title = "Bloom: Cancel Thumbnails"
+
+[[contributes.commands]]
+id = "bloom.media"
+part = "viewer"
+title = "Bloom: File Address"
+
+[[contributes.commands]]
+id = "bloom.info"
+part = "viewer"
+title = "Bloom: File Information"
+
 [[contributes.openers]]
+id = "media"
+part = "gallery"
+view = "gallery"
+access = "read"
 files = ["image/*", "video/*", "audio/*", "*.heic", "*.cr2", "*.cr3", "*.nef", "*.arw", "*.dng", "*.psd", "*.jxl", "*.exr", "*.mkv", "*.avi", "*.flac", "*.opus"]
 
 [[contributes.systemActions]]
 id = "openInBloom"
+part = "gallery"
 title = "Open in Bloom"
 command = "bloom.open"
 matches = ["folder", "image/*", "video/*", "audio/*"]
 runs = "window"
 
-[permissions]
-fs = ["project:read"]

@@ -24,3 +24,8 @@ dist/
 # Generated test media
 tests/fixtures/large/
 tests/fixtures/formats/out/
+
+# `sprout dev` storage
+.croft-dev/
+# The sidecar built for `sprout dev`
+/bin/

@@ -14,9 +14,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
 use bloom_core::cache::{Cache, DEFAULT_MAX_BYTES};
+use bloom_core::index::{Index, Query};
 use bloom_core::sort::{FolderKey, NameKey};
 use bloom_core::thumbs::{ThumbSize, cached};
-use bloom_core::walk::{MediaFile, WalkOptions, walk};
+use bloom_core::walk::{MediaFile, MediaKind, WalkOptions, walk};
 
 /// The first screen of tiles.
 const FIRST_SCREEN: usize = 60;
@@ -37,6 +38,63 @@ fn sort_names() {
     sorted.sort_by_cached_key(|name| NameKey::new(name));
     println!("sort 100,000 names:            {:.1?}", start.elapsed());
     std::hint::black_box(sorted);
+}
+
+/// A page and a position in a filtered view of 50,000 files (#111): one video in ten, spread over
+/// 500 folders, so the filter has to pass many other files. The last page is the worst case.
+fn filtered_pages() {
+    let root = Path::new("/bench");
+    let mut index = Index::new(root);
+    let mut last = None;
+    for n in 0..50_000_usize {
+        let kind = if n % 10 == 9 {
+            MediaKind::Video
+        } else {
+            MediaKind::Image
+        };
+        let ext = if kind == MediaKind::Video {
+            "mp4"
+        } else {
+            "jpg"
+        };
+        let path = root.join(format!("f{:03}/file{:05}.{ext}", n / 100, n));
+        if let Some(id) = index.insert(MediaFile {
+            path,
+            kind,
+            size: 1,
+            modified: None,
+        }) {
+            last = Some(id);
+        }
+    }
+    let videos = Query::new(Some(MediaKind::Video), "");
+    let total = index.len_matching(&videos);
+    let start = Instant::now();
+    let page = index.items_matching(&videos, total - 60, 60).len();
+    println!(
+        "last page of {total} videos in {} files ({page} items): {:.1?}",
+        index.len(),
+        start.elapsed()
+    );
+    let start = Instant::now();
+    let at = last.and_then(|id| index.position_matching(&videos, &id));
+    println!(
+        "position of the last video ({at:?}):          {:.1?}",
+        start.elapsed()
+    );
+    let named = Query::new(None, "file4");
+    let start = Instant::now();
+    let page = index.items_matching(&named, 0, 60).len() + index.len_matching(&named);
+    println!(
+        "name filter, first page and count ({page}):  {:.1?}",
+        start.elapsed()
+    );
+    let start = Instant::now();
+    let counted = index.sections_matching(&videos).len();
+    println!(
+        "sections and count of the filter ({counted}):  {:.1?}",
+        start.elapsed()
+    );
 }
 
 /// Walks the folder and puts the files in grid order.
@@ -71,6 +129,7 @@ fn thumbnail(cache: &Cache, files: &[MediaFile]) -> usize {
 
 fn main() -> Result<(), Box<dyn Error>> {
     sort_names();
+    filtered_pages();
 
     let root = std::env::var_os("BLOOM_BENCH_DIR").map_or_else(
         || PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/large"),

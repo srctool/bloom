@@ -5,7 +5,10 @@
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
-    match bloom_sidecar::sprout().run_stdio().await {
+    let config = bloom_sidecar::Config {
+        project: std::env::var_os("BLOOM_DEV_PROJECT").map(Into::into),
+    };
+    match bloom_sidecar::sprout(config).run_stdio().await {
         Ok(exit) => std::process::exit(exit.code()),
         Err(error) => {
             eprintln!("bloom-sidecar: {error}");

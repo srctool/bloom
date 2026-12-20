@@ -14,6 +14,7 @@ pub use detect::{ByExtension, MediaKind, SNIFF_LEN, by_extension, detect, sniff}
 
 use std::fs::Metadata;
 use std::io;
+use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -81,8 +82,45 @@ pub enum WalkError {
     NotAFolder { path: PathBuf },
 }
 
+/// What [`walk_with`] hands over, one at a time.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WalkEvent {
+    File(MediaFile),
+    Issue(WalkIssue),
+}
+
 /// Walks `root` and its subfolders and returns every media file in it.
 pub fn walk(root: &Path, options: &WalkOptions) -> Result<Walk, WalkError> {
+    let mut found = Walk::default();
+    walk_with(root, options, |event| {
+        match event {
+            WalkEvent::File(file) => found.files.push(file),
+            WalkEvent::Issue(issue) => found.issues.push(issue),
+        }
+        ControlFlow::Continue(())
+    })?;
+    Ok(found)
+}
+
+/// Like [`walk`], but hands each file and issue to `visit` as soon as it's found, so a large
+/// folder shows up while the walk continues. Returning `Break` stops the walk.
+pub fn walk_with(
+    root: &Path,
+    options: &WalkOptions,
+    visit: impl FnMut(WalkEvent) -> ControlFlow<()>,
+) -> Result<(), WalkError> {
+    walk_changed(root, options, &[], visit)
+}
+
+/// Like [`walk_with`], for only what is at or below the paths in `changed` (all of it when there
+/// are none). The same rules apply as to a whole walk, since it starts at the root and merely
+/// doesn't descend elsewhere.
+pub fn walk_changed(
+    root: &Path,
+    options: &WalkOptions,
+    changed: &[PathBuf],
+    mut visit: impl FnMut(WalkEvent) -> ControlFlow<()>,
+) -> Result<(), WalkError> {
     let meta = std::fs::metadata(root).map_err(|source| WalkError::Root {
         path: root.to_path_buf(),
         source,
@@ -94,52 +132,91 @@ pub fn walk(root: &Path, options: &WalkOptions) -> Result<Walk, WalkError> {
     }
 
     let gitignore = options.follow_gitignore;
-    let walker = ignore::WalkBuilder::new(root)
-        .hidden(!options.include_hidden)
-        .follow_links(options.follow_links)
-        .git_ignore(gitignore)
-        .git_exclude(gitignore)
-        .git_global(gitignore)
-        .parents(gitignore)
-        // Bloom's setting is about `.gitignore`; ripgrep's own `.ignore` files aren't the user's
-        // intent for a gallery.
-        .ignore(false)
-        // A plain folder (not a repository) with a `.gitignore` still means "skip these".
-        .require_git(false)
-        .filter_entry(|entry| entry.file_name() != ".git")
-        .build();
+    let only = changed.to_vec();
+    let walker = |max_depth: Option<usize>| {
+        let only = only.clone();
+        ignore::WalkBuilder::new(root)
+            .max_depth(max_depth)
+            .hidden(!options.include_hidden)
+            .follow_links(options.follow_links)
+            .git_ignore(gitignore)
+            .git_exclude(gitignore)
+            .git_global(gitignore)
+            .parents(gitignore)
+            // Bloom's setting is about `.gitignore`; ripgrep's own `.ignore` files aren't the
+            // user's intent for a gallery.
+            .ignore(false)
+            // A plain folder (not a repository) with a `.gitignore` still means "skip these".
+            .require_git(false)
+            .filter_entry(move |entry| {
+                let path = entry.path();
+                entry.file_name() != ".git"
+                    && (only.is_empty()
+                        || only
+                            .iter()
+                            .any(|c| path.starts_with(c) || c.starts_with(path)))
+            })
+            .build()
+    };
 
-    let mut found = Walk::default();
-    for entry in walker {
-        let entry = match entry {
-            Ok(entry) => entry,
-            Err(err) => {
-                found.issues.push(issue(err));
-                continue;
+    // The first screen is the open folder's own files (#110), but the walk goes into a subfolder
+    // as soon as it meets one, so on a big tree they would arrive last. A whole walk therefore
+    // reads the root's own entries first, then walks everything again but those files. Errors
+    // are left to the second pass, which reaches them too, so nothing is reported twice.
+    let root_first = changed.is_empty();
+    if root_first {
+        for entry in walker(Some(1)).flatten() {
+            if entry.depth() == 1
+                && let Some(event) = media(&entry)
+                && visit(event).is_break()
+            {
+                return Ok(());
             }
-        };
-        // Without `follow_links`, a symlink's file type is "symlink", so links are skipped here.
-        if !entry.file_type().is_some_and(|t| t.is_file()) {
-            continue;
         }
-        let path = entry.path();
-        let kind = match detect(path) {
-            Ok(Some(kind)) => kind,
-            Ok(None) => continue,
-            Err(err) => {
-                found.issues.push(io_issue(Some(path.to_path_buf()), &err));
-                continue;
-            }
-        };
-        let meta: Option<Metadata> = entry.metadata().ok();
-        found.files.push(MediaFile {
-            path: path.to_path_buf(),
-            kind,
-            size: meta.as_ref().map_or(0, Metadata::len),
-            modified: meta.and_then(|m| m.modified().ok()),
-        });
     }
-    Ok(found)
+    for entry in walker(None) {
+        let event = match entry {
+            Ok(entry) => {
+                if root_first && entry.depth() == 1 {
+                    // Folders are walked here; the root's files were handed over above.
+                    if entry.file_type().is_some_and(|t| t.is_file()) {
+                        continue;
+                    }
+                }
+                match media(&entry) {
+                    Some(event) => event,
+                    None => continue,
+                }
+            }
+            Err(err) => WalkEvent::Issue(issue(err)),
+        };
+        if visit(event).is_break() {
+            break;
+        }
+    }
+    Ok(())
+}
+
+/// The event for one entry, if it's a media file or can't be read.
+fn media(entry: &ignore::DirEntry) -> Option<WalkEvent> {
+    // Without `follow_links`, a symlink's file type is "symlink", so links are skipped here.
+    if !entry.file_type().is_some_and(|t| t.is_file()) {
+        return None;
+    }
+    let path = entry.path();
+    let kind = match detect(path) {
+        Ok(kind) => kind?,
+        Err(err) => {
+            return Some(WalkEvent::Issue(io_issue(Some(path.to_path_buf()), &err)));
+        }
+    };
+    let meta: Option<Metadata> = entry.metadata().ok();
+    Some(WalkEvent::File(MediaFile {
+        path: path.to_path_buf(),
+        kind,
+        size: meta.as_ref().map_or(0, Metadata::len),
+        modified: meta.and_then(|m| m.modified().ok()),
+    }))
 }
 
 /// Turns the `ignore` crate's nested error into a flat [`WalkIssue`].

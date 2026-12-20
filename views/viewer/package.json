@@ -1,11 +1,23 @@
 {
   "name": "@srctool/bloom-viewer",
   "version": "0.0.0",
-  "description": "The carousel, image canvas and media player (main)",
+  "description": "The carousel and image canvas, shown by the grid's view",
   "license": "MPL-2.0",
   "type": "module",
   "private": true,
   "scripts": {
     "build": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@srctool/bloom-shared": "workspace:*",
+    "lit": "^3.3.3"
+  },
+  "main": "dist/viewer.js",
+  "types": "dist/viewer.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/viewer.d.ts",
+      "default": "./dist/viewer.js"
+    }
   }
 }

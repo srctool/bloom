@@ -3,7 +3,7 @@
 
 /**
  * Bloom's sidecar methods and events. The JSON Schemas in `protocol/schema/` are the source of
- * truth; these types are generated from them once Croft's plugin API v0 schemas exist (Croft L0-3).
+ * truth; these types are kept in step with them by hand until generating them is worth it.
  * Spec: docs/design/03 - Protocol.md
  */
 
@@ -31,3 +31,106 @@ export const METHODS = [
 ] as const;
 
 export type Method = (typeof METHODS)[number];
+
+// The payloads below mirror `protocol/schema/bloom.json` by hand.
+
+export interface OpenParams {
+  root: string;
+  filter?: Filter;
+  nameFilter?: string;
+}
+export interface Section {
+  path: string;
+  count: number;
+}
+export interface OpenResult {
+  indexId: string;
+  sections: Section[];
+  total: number;
+}
+export interface Item {
+  id: string;
+  section: string;
+  name: string;
+  kind: MediaKind;
+  width?: number;
+  height?: number;
+  durationMs?: number;
+  size: number;
+  mtime: number;
+}
+export interface ItemsParams {
+  indexId: string;
+  from: number;
+  count: number;
+}
+export interface ItemsResult {
+  items: Item[];
+}
+export interface PositionParams {
+  indexId: string;
+  id: string;
+}
+export interface PositionResult {
+  index: number;
+}
+export interface IndexProgress {
+  indexId: string;
+  found: number;
+  done: boolean;
+}
+export interface IndexChanged {
+  indexId: string;
+  /** New items, and items whose file was written again. */
+  added: Item[];
+  removed: string[];
+  renamed: { id: string; name: string }[];
+}
+/** View to view: the folders list asks the grid to show a section. */
+export interface JumpEvent {
+  section: string;
+}
+/** View to view: the grid tells the folders list what it's filtered by. */
+export interface FilterEvent {
+  filter: Filter;
+  nameFilter: string;
+}
+export interface MediaParams {
+  id: string;
+}
+export interface MediaResult {
+  url: string;
+}
+export interface InfoParams {
+  id: string;
+}
+export interface InfoResult {
+  name: string;
+  folder: string;
+  size: number;
+  width?: number;
+  height?: number;
+  durationMs?: number;
+  codec?: string;
+  created?: number;
+  modified?: number;
+}
+export interface ThumbsParams {
+  indexId: string;
+  ids: string[];
+  size: number;
+}
+export interface ThumbsResult {
+  streamId: string;
+}
+export interface Thumb {
+  id: string;
+  /** Base64; absent when `error` is set. */
+  webp?: string;
+  error?: "bloom-thumb-decode-failed";
+}
+export interface ThumbsEvent {
+  streamId: string;
+  thumbs: Thumb[];
+  done: boolean;
+}

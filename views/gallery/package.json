@@ -6,6 +6,17 @@
   "type": "module",
   "private": true,
   "scripts": {
-    "build": "tsc -p tsconfig.json"
+    "build": "tsc -p tsconfig.json --noEmit && vite build"
+  },
+  "dependencies": {
+    "@lit-labs/virtualizer": "^2.1.1",
+    "@srctool/bloom-folders": "workspace:*",
+    "@srctool/bloom-protocol": "workspace:*",
+    "@srctool/bloom-shared": "workspace:*",
+    "@srctool/bloom-viewer": "workspace:*",
+    "lit": "^3.3.3"
+  },
+  "devDependencies": {
+    "vite": "^8.4.1"
   }
 }
