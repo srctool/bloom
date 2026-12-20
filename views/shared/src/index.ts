@@ -78,6 +78,7 @@ export {
 export { loadingLabel, waitingForImage } from "./loading.js";
 export { locate, openWith, parseFileUri, type Run, reveal } from "./opener.js";
 export {
+  advanceAfterEnd,
   canFloat,
   cannotShow,
   clock,

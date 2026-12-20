@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  advanceAfterEnd,
   canFloat,
   cannotShow,
   clock,
@@ -114,4 +115,20 @@ test("FR-9 picture in picture is offered only where the webview can do it", () =
     canFloat({ pictureInPictureEnabled: true }, { ...video, disablePictureInPicture: true }),
     false,
   );
+});
+
+test("FR-9 with the Videos filter a finished video moves on to the next video", () => {
+  assert.equal(advanceAfterEnd("videos", false, 3, 10), 1);
+  assert.equal(advanceAfterEnd("videos", false, 0, 2), 1);
+});
+
+test("FR-9 it stops at the end of the filtered list, with no wrap-around", () => {
+  assert.equal(advanceAfterEnd("videos", false, 9, 10), undefined);
+  assert.equal(advanceAfterEnd("videos", false, 0, 1), undefined);
+});
+
+test("FR-9 All, Images or Loop leave a finished video where it is", () => {
+  assert.equal(advanceAfterEnd("all", false, 3, 10), undefined);
+  assert.equal(advanceAfterEnd("images", false, 3, 10), undefined);
+  assert.equal(advanceAfterEnd("videos", true, 3, 10), undefined);
 });
