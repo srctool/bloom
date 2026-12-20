@@ -467,7 +467,20 @@ export class BloomViewer extends LitElement {
     loading.onload = () => {
       if (url !== this.#wanted) return;
       this.#arrived();
+      const before = this.picture;
+      const view = this.view;
+      // The original replacing Croft's reduced copy of the same picture: keep what the person
+      // sees where it is, as the original has more pixels to the same picture (#76).
+      if (before && view && before.name === name && this.#reduced === false) {
+        const ratio = before.width / loading.naturalWidth;
+        this.view = { ...view, scale: view.scale * ratio };
+        this.picture = { url, name, width: loading.naturalWidth, height: loading.naturalHeight };
+        if (this.#wantScale !== undefined) this.#zoomTo(this.#wantScale);
+        this.#wantScale = undefined;
+        return;
+      }
       this.view = undefined;
+      this.#wantScale = undefined;
       this.picture = { url, name, width: loading.naturalWidth, height: loading.naturalHeight };
     };
     loading.onerror = () => {
@@ -507,7 +520,20 @@ export class BloomViewer extends LitElement {
     return this.picture && (this.view ?? fitted(this.picture, this.#box));
   }
 
+  /** Croft's picture is the reduced one, so looking closer needs the original (#76). */
+  get #reduced(): boolean {
+    const { media } = this;
+    return media !== undefined && "url" in media && media.reduced === true;
+  }
+
+  /** The scale asked for while the original is still on its way. */
+  #wantScale: number | undefined;
+
   #zoomTo(scale: number, anchor = { x: 0, y: 0 }) {
+    if (this.#reduced) {
+      this.#wantScale = scale;
+      this.#emit("bloom-original", undefined);
+    }
     const zoom = this.#zoom;
     if (zoom && this.picture) this.view = zoomed(zoom, scale, anchor, this.picture, this.#box);
   }

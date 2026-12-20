@@ -9,6 +9,7 @@
  */
 import type { Item, ItemsResult } from "@srctool/bloom-protocol";
 
+import type { HostImages } from "./hostimages.js";
 import type { Sidecar } from "./sidecar.js";
 import { KEEP_THUMBS, ThumbCache } from "./thumbcache.js";
 import type { ThumbLoader, ThumbStream } from "./thumbs.js";
@@ -28,6 +29,7 @@ export class GridWindow {
   #cache: ThumbCache;
   /** The size step last asked for, which `thumb` answers for. */
   #size = 3;
+  #images: HostImages | undefined;
   #stream: ThumbStream | undefined;
   /** Raised whenever what's wanted changes, so late answers are recognised. */
   #turn = 0;
@@ -39,7 +41,10 @@ export class GridWindow {
     thumbs: ThumbLoader,
     changed: () => void,
     cache: ThumbCache = new ThumbCache(),
+    /** Croft's image cache: a picture it already has at grid size needs no thumbnail from us. */
+    images?: HostImages,
   ) {
+    this.#images = images;
     this.#cache = cache;
     this.#sidecar = sidecar;
     this.#thumbs = thumbs;
@@ -111,12 +116,13 @@ export class GridWindow {
     if (turn !== this.#turn) return;
     this.#changed();
 
-    const ids: string[] = [];
+    const missing: Item[] = [];
     for (const position of wanted) {
-      const id = this.fresh(position)?.id;
-      if (id === undefined) continue;
-      if (this.#cache.fresh(id, size) === undefined) ids.push(id);
+      const item = this.fresh(position);
+      if (item !== undefined && this.#cache.fresh(item.id, size) === undefined) missing.push(item);
     }
+    const ids = (await this.#fromHost(indexId, missing, size, turn)).map((item) => item.id);
+    if (turn !== this.#turn) return;
     if (ids.length === 0) return;
     const stream = await this.#thumbs.load(indexId, ids, size, (id, url) => {
       if (indexId !== this.#indexId) return;
@@ -125,6 +131,29 @@ export class GridWindow {
     });
     if (turn === this.#turn) this.#stream = stream;
     else await stream.cancel();
+  }
+
+  /**
+   * The items Croft's cache doesn't have a grid picture for yet: those it has are shown from it,
+   * the rest (pending, failed, not an image, or no host cache) get a thumbnail from the sidecar.
+   */
+  async #fromHost(indexId: string, items: Item[], size: number, turn: number): Promise<Item[]> {
+    const images = this.#images;
+    if (!images) return items;
+    const answers = await Promise.all(
+      items.map(async (item) =>
+        item.kind === "image" ? await images.ask(item, "grid") : ({ state: "failed" } as const),
+      ),
+    );
+    if (turn !== this.#turn || indexId !== this.#indexId) return [];
+    const rest: Item[] = [];
+    items.forEach((item, at) => {
+      const made = answers[at];
+      if (made?.state === "ready") this.#cache.set(item.id, size, made.url);
+      else rest.push(item);
+    });
+    if (rest.length < items.length) this.#changed();
+    return rest;
   }
 
   /** Reads the missing positions, one call for each unbroken run. */
