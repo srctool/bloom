@@ -52,6 +52,7 @@ export {
   KEEP_FRAMES,
   VideoFrames,
 } from "./frames.js";
+export { type Clock, centreFor, easeOut, GLIDE_MS, Glider } from "./glide.js";
 export { bytes, duration, type Info, ItemInfo, infoRows, type Played } from "./info.js";
 export {
   folderName,
