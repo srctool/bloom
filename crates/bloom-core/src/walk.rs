@@ -133,34 +133,61 @@ pub fn walk_changed(
 
     let gitignore = options.follow_gitignore;
     let only = changed.to_vec();
-    let walker = ignore::WalkBuilder::new(root)
-        .hidden(!options.include_hidden)
-        .follow_links(options.follow_links)
-        .git_ignore(gitignore)
-        .git_exclude(gitignore)
-        .git_global(gitignore)
-        .parents(gitignore)
-        // Bloom's setting is about `.gitignore`; ripgrep's own `.ignore` files aren't the user's
-        // intent for a gallery.
-        .ignore(false)
-        // A plain folder (not a repository) with a `.gitignore` still means "skip these".
-        .require_git(false)
-        .filter_entry(move |entry| {
-            let path = entry.path();
-            entry.file_name() != ".git"
-                && (only.is_empty()
-                    || only
-                        .iter()
-                        .any(|c| path.starts_with(c) || c.starts_with(path)))
-        })
-        .build();
+    let walker = |max_depth: Option<usize>| {
+        let only = only.clone();
+        ignore::WalkBuilder::new(root)
+            .max_depth(max_depth)
+            .hidden(!options.include_hidden)
+            .follow_links(options.follow_links)
+            .git_ignore(gitignore)
+            .git_exclude(gitignore)
+            .git_global(gitignore)
+            .parents(gitignore)
+            // Bloom's setting is about `.gitignore`; ripgrep's own `.ignore` files aren't the
+            // user's intent for a gallery.
+            .ignore(false)
+            // A plain folder (not a repository) with a `.gitignore` still means "skip these".
+            .require_git(false)
+            .filter_entry(move |entry| {
+                let path = entry.path();
+                entry.file_name() != ".git"
+                    && (only.is_empty()
+                        || only
+                            .iter()
+                            .any(|c| path.starts_with(c) || c.starts_with(path)))
+            })
+            .build()
+    };
 
-    for entry in walker {
+    // The first screen is the open folder's own files (#110), but the walk goes into a subfolder
+    // as soon as it meets one, so on a big tree they would arrive last. A whole walk therefore
+    // reads the root's own entries first, then walks everything again but those files. Errors
+    // are left to the second pass, which reaches them too, so nothing is reported twice.
+    let root_first = changed.is_empty();
+    if root_first {
+        for entry in walker(Some(1)).flatten() {
+            if entry.depth() == 1
+                && let Some(event) = media(&entry)
+                && visit(event).is_break()
+            {
+                return Ok(());
+            }
+        }
+    }
+    for entry in walker(None) {
         let event = match entry {
-            Ok(entry) => match media(&entry) {
-                Some(event) => event,
-                None => continue,
-            },
+            Ok(entry) => {
+                if root_first && entry.depth() == 1 {
+                    // Folders are walked here; the root's files were handed over above.
+                    if entry.file_type().is_some_and(|t| t.is_file()) {
+                        continue;
+                    }
+                }
+                match media(&entry) {
+                    Some(event) => event,
+                    None => continue,
+                }
+            }
             Err(err) => WalkEvent::Issue(issue(err)),
         };
         if visit(event).is_break() {

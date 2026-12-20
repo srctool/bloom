@@ -24,6 +24,9 @@ use crate::{Config, watch};
 /// `bloom.index.progress` is published under it.
 const PROGRESS_TOPIC: &str = "srctool.bloom.index.progress";
 const PROGRESS_EVERY: Duration = Duration::from_millis(100);
+/// The first report comes sooner: the walk lists the open folder's own files first (#110), and
+/// the view shows its first screen from that report instead of waiting out a whole interval.
+const FIRST_PROGRESS: Duration = Duration::from_millis(20);
 /// Notices arriving this close together are read once.
 const SETTLE: Duration = Duration::from_millis(100);
 pub const CHANGED_TOPIC: &str = "srctool.bloom.index.changed";
@@ -586,6 +589,7 @@ fn start_walk(ctx: Context, open: Arc<Open>) {
             }
         };
         let mut last = Instant::now();
+        let mut every = FIRST_PROGRESS;
         let walked = walk_with(&open.root, &WalkOptions::default(), |event| {
             if open.replaced.load(Ordering::Relaxed) {
                 return ControlFlow::Break(());
@@ -596,9 +600,10 @@ fn start_walk(ctx: Context, open: Arc<Open>) {
                 }
                 WalkEvent::Issue(issue) => lock(&open.index).record(&issue),
             }
-            if last.elapsed() >= PROGRESS_EVERY {
+            if last.elapsed() >= every {
                 report(false);
                 last = Instant::now();
+                every = PROGRESS_EVERY;
             }
             ControlFlow::Continue(())
         });

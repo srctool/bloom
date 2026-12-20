@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
-use bloom_core::walk::{MediaKind, WalkError, WalkOptions, walk};
+use bloom_core::walk::{MediaKind, WalkError, WalkEvent, WalkOptions, walk, walk_with};
 
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
 const JPEG: &[u8] = b"\xff\xd8\xff\xe0\0\x10JFIF\0";
@@ -255,4 +255,37 @@ fn fr1_walks_100k_files() {
     eprintln!("walked 100,000 files in {:?}", start.elapsed());
     assert_eq!(result.files.len(), 75_000);
     assert!(result.issues.is_empty());
+}
+
+/// #110: the first screen is the open folder's own files, so they come before any subfolder's,
+/// whatever order the file system lists them in, and nothing is reported twice.
+#[test]
+fn fr6_the_open_folders_own_files_come_before_its_subfolders() {
+    let dir = tempfile::tempdir().unwrap();
+    for folder in ["a", "b", "c"] {
+        for n in 0..5 {
+            write(dir.path(), &format!("{folder}/deep{n}.jpg"), JPEG);
+        }
+    }
+    write(dir.path(), "a/b/nested.png", PNG);
+    for n in 0..5 {
+        write(dir.path(), &format!("zz{n}.png"), PNG);
+    }
+    let mut order = Vec::new();
+    walk_with(dir.path(), &WalkOptions::default(), |event| {
+        if let WalkEvent::File(file) = event {
+            order.push(rel(dir.path(), &file.path));
+        }
+        std::ops::ControlFlow::Continue(())
+    })
+    .unwrap();
+    assert_eq!(order.len(), 21, "every file once: {order:?}");
+    assert!(
+        order[..5].iter().all(|path| !path.contains('/')),
+        "the root's files first: {order:?}"
+    );
+    let mut unique = order.clone();
+    unique.sort();
+    unique.dedup();
+    assert_eq!(unique.len(), order.len());
 }
