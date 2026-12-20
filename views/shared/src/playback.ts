@@ -91,3 +91,17 @@ export function advanceAfterEnd(
   if (filter !== "videos" || loop) return undefined;
   return position < total - 1 ? 1 : undefined;
 }
+
+/**
+ * Whether a press on the stage starts a pan. A press that begins on a control must not: the stage
+ * would capture the pointer, and the release and the click would go to the stage instead of the
+ * button (#109). `path` is the tag names from the pressed element outwards, shadow trees
+ * included, as `composedPath()` gives them: the video bar is `bloom-controls`, so the press seen
+ * from the stage names the bar and not the button inside it.
+ */
+export function startsPan(button: number, path: readonly string[]): boolean {
+  if (button !== 0) return false;
+  return !path.some((tag) =>
+    ["button", "video", "bloom-controls", "input"].includes(tag.toLowerCase()),
+  );
+}

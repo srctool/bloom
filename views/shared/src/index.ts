@@ -104,6 +104,7 @@ export {
   scrubFraction,
   scrubTime,
   speeds,
+  startsPan,
   togglePlay,
   volumeLevel,
 } from "./playback.js";

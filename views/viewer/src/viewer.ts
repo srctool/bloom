@@ -23,6 +23,7 @@ import {
   type Range,
   SHOWS,
   type StripEntry,
+  startsPan,
   togglePlay,
   waitingForImage,
   type Zoom,
@@ -610,7 +611,9 @@ export class BloomViewer extends LitElement {
   };
 
   #down(event: PointerEvent) {
-    if (event.button !== 0 || (event.target as Element).closest("button, video")) return;
+    // `target` is the bar's host for a press inside it (shadow DOM); the path names what was hit.
+    const path = event.composedPath().map((each) => (each as Element).tagName ?? "");
+    if (!startsPan(event.button, path)) return;
     (event.currentTarget as Element).setPointerCapture(event.pointerId);
     this.#drag = { x: event.clientX, y: event.clientY };
   }
