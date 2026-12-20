@@ -13,6 +13,7 @@ import {
   followFolder,
   followTheme,
   GridWindow,
+  hostImages,
   hostSidecar,
   INFO_WIDTH,
   ItemInfo,
@@ -281,7 +282,9 @@ croft.ready.then(async ({ theme }) => {
   const sidecar = scopedSidecar(whole);
   const thumbs = await thumbLoader(croft, sidecar);
   const cache = new ThumbCache();
-  const grid = new GridWindow(sidecar, thumbs, () => gallery.refresh(), cache);
+  // Croft's image cache (0.4.0): grid and carousel pictures it already has at the right size.
+  const images = hostImages(croft);
+  const grid = new GridWindow(sidecar, thumbs, () => gallery.refresh(), cache, images);
   gallery.tiles = grid;
   // First frames and lengths of the videos on screen, a few at a time (Q6). The host's stream
   // address is asked for only for those.
@@ -370,7 +373,11 @@ croft.ready.then(async ({ theme }) => {
     },
     cache,
     (ids) => preloads.keep(ids),
+    images,
   );
+  viewer.addEventListener("bloom-original", () => {
+    carousel.original().catch(report);
+  });
   const leave = () => {
     const position = carousel.close();
     if (position !== undefined) gallery.reveal(position).catch(report);

@@ -6,6 +6,7 @@
  * folders, with the items, thumbnails and addresses around it.
  */
 import type { Item, PositionResult } from "@srctool/bloom-protocol";
+import type { HostImages } from "./hostimages.js";
 import { PRELOAD_EACH_SIDE } from "./preload.js";
 import type { Sidecar } from "./sidecar.js";
 import { around, type Media, MediaUrls } from "./slides.js";
@@ -47,12 +48,14 @@ export class Carousel {
     cache: ThumbCache = new ThumbCache(),
     /** Which pictures are in range, nearest first, so the rest of the preloading stops. */
     keep?: (ids: string[]) => void,
+    /** Croft's image cache for the grid and carousel pictures, where the host has one (#76). */
+    images?: HostImages,
   ) {
     this.#sidecar = sidecar;
     this.#changed = changed;
-    this.#window = new GridWindow(sidecar, thumbs, () => this.#refresh(), cache);
-    this.#strip = new GridWindow(sidecar, thumbs, changed, cache);
-    this.#urls = new MediaUrls(sidecar, preload, changed, keep);
+    this.#window = new GridWindow(sidecar, thumbs, () => this.#refresh(), cache, images);
+    this.#strip = new GridWindow(sidecar, thumbs, changed, cache, images);
+    this.#urls = new MediaUrls(sidecar, preload, changed, keep, images);
   }
 
   /** `undefined` while closed. */
@@ -170,6 +173,11 @@ export class Carousel {
       .filter((item) => item !== undefined);
     // 256 px: what stands in for the picture while it loads.
     await Promise.all([this.#window.show(near, [], 3), this.#urls.want(wanted)]);
+  }
+
+  /** The shown picture is being looked at closer: swap Croft's reduced copy for the original. */
+  async original(): Promise<void> {
+    if (this.#item) await this.#urls.original(this.#item);
   }
 
   step(by: number): Promise<void> {

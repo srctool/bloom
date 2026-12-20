@@ -53,6 +53,14 @@ export {
   VideoFrames,
 } from "./frames.js";
 export { type Clock, centreFor, easeOut, GLIDE_MS, Glider } from "./glide.js";
+export {
+  type HostImages,
+  hostImages,
+  type ImageHost,
+  type ImageSize,
+  type Made,
+  PENDING_MS,
+} from "./hostimages.js";
 export { bytes, duration, type Info, ItemInfo, infoRows, type Played } from "./info.js";
 export {
   folderName,
