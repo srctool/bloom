@@ -8,6 +8,7 @@
  */
 import type { FilterEvent } from "@srctool/bloom-protocol";
 
+import { restoredTree, type TreeState } from "./dock.js";
 import { EVERYTHING } from "./filter.js";
 import type { Host } from "./sidecar.js";
 
@@ -22,6 +23,8 @@ export interface Handoff {
   query?: FilterEvent | undefined;
   /** The folder chosen in the folders list; `undefined` is every folder. */
   scope?: string | undefined;
+  /** The folder tree's docking and width, so both layouts' trees stay in step (FR-6). */
+  tree?: TreeState | undefined;
 }
 
 const FILTERS: readonly string[] = ["all", "images", "videos", "audio"];
@@ -29,10 +32,12 @@ const FILTERS: readonly string[] = ["all", "images", "videos", "audio"];
 /** What came in the notification, with anything that isn't right left out. */
 export function readHandoff(params: unknown): Handoff {
   if (typeof params !== "object" || params === null) return {};
-  const { id, query, scope } = params as Record<string, unknown>;
+  const { id, query, scope, tree } = params as Record<string, unknown>;
   const read: Handoff = {};
   if (typeof id === "string" && id !== "") read.id = id;
   if (typeof scope === "string") read.scope = scope;
+  if (typeof tree === "object" && tree !== null)
+    read.tree = restoredTree(tree as Partial<TreeState>);
   if (typeof query === "object" && query !== null) {
     const { filter, nameFilter } = query as Record<string, unknown>;
     if (typeof filter === "string" && FILTERS.includes(filter)) {
@@ -63,6 +68,7 @@ export async function switchTo(host: Host, layoutId: string, handoff: Handoff): 
   if (handoff.id !== undefined) params.id = handoff.id;
   if (handoff.query !== undefined) params.query = handoff.query;
   if (handoff.scope !== undefined) params.scope = handoff.scope;
+  if (handoff.tree !== undefined) params.tree = handoff.tree;
   await host.request("workbench.setLayout", { layoutId, params });
 }
 

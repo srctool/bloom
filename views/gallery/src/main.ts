@@ -217,7 +217,12 @@ croft.ready.then(async ({ theme }) => {
   const query = { current: EVERYTHING as FilterEvent };
   const openCarousel = (item: Item | undefined) => {
     if (!item) return;
-    switchTo(croft, CAROUSEL, { id: item.id, query: query.current, scope: chosen }).catch(report);
+    switchTo(croft, CAROUSEL, {
+      id: item.id,
+      query: query.current,
+      scope: chosen,
+      tree: { docked: folders.dock.docked, width: folders.width },
+    }).catch(report);
   };
   gallery.addEventListener("bloom-open", (event) => {
     openCarousel(grid.item((event as CustomEvent<number>).detail));
@@ -242,6 +247,11 @@ croft.ready.then(async ({ theme }) => {
   const onLayout = (params: unknown) => {
     const layout = readLayout(params);
     if (layout?.layoutId !== GRID) return;
+    const { tree: shared } = layout.handoff;
+    if (shared) {
+      folders.setWidth(shared.width);
+      folders.dock.restore(shared.docked);
+    }
     const plan = planHandoff({ scope: chosen, query: query.current }, layout.handoff);
     if (plan.scopeChanged) choose(plan.scope);
     if (plan.queryChanged) gallery.show(plan.query.filter);

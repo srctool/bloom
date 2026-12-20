@@ -23,6 +23,7 @@ import {
   INFO_WIDTH,
   ItemInfo,
   isInfoShortcut,
+  isTreeShortcut,
   LayoutEvents,
   openWith,
   type Played,
@@ -37,13 +38,16 @@ import {
   scopedSidecar,
   switchTo,
   ThumbCache,
+  TREE_WIDTH,
   thumbLoader,
   trash,
 } from "@srctool/bloom-shared";
 import { writeClipboard } from "./clipboard.js";
 import { chromeStyle, drawer } from "./drawer.js";
 import "./menu.js";
+import "@srctool/bloom-folders";
 import "@srctool/bloom-viewer";
+import type { BloomFolders, JumpDetail } from "@srctool/bloom-folders";
 import type { BloomViewer } from "@srctool/bloom-viewer";
 
 document.body.style.margin = "0";
@@ -56,32 +60,33 @@ frame.className = "frame";
 const main = document.createElement("div");
 main.className = "main";
 const viewer = document.createElement("bloom-viewer") as BloomViewer;
-// The folder tree is the grid's: the carousel only has its info panel (FR-10).
-viewer.noTree = true;
 main.append(viewer);
 const menu = document.createElement("bloom-menu");
 menu.hidden = true;
 document.body.append(menu);
 const infoPanel = document.createElement("bloom-info");
+// The same folder tree as the grid's (FR-6): a folder picked here moves the carousel.
+const tree: BloomFolders = document.createElement("bloom-folders");
+const surroundings = { frame, bar: () => viewer as HTMLElement };
+const folders = drawer(surroundings, "left", "Folder tree", tree, "tree", TREE_WIDTH.start, () => {
+  viewer.treeOpen = folders.dock.visible;
+  viewer.treePeeking = folders.dock.peeking && !folders.dock.takesSpace;
+});
 
 let tell = () => {};
-const details = drawer(
-  { frame, bar: () => viewer },
-  "right",
-  "Info panel",
-  infoPanel,
-  "info",
-  INFO_WIDTH,
-  () => {
-    viewer.infoVisible = details.dock.visible;
-    viewer.infoPeeking = details.dock.peeking && !details.dock.takesSpace;
-    tell();
-  },
-);
-frame.append(main, details.divider, details.side);
+const details = drawer(surroundings, "right", "Info panel", infoPanel, "info", INFO_WIDTH, () => {
+  viewer.infoVisible = details.dock.visible;
+  viewer.infoPeeking = details.dock.peeking && !details.dock.takesSpace;
+  tell();
+});
+frame.append(folders.side, folders.divider, main, details.divider, details.side);
 document.body.append(frame);
+folders.watchNarrow();
 details.watchNarrow();
 for (const [event, run] of [
+  ["bloom-tree-enter", () => folders.dock.enter()],
+  ["bloom-tree-leave", () => folders.dock.leave()],
+  ["bloom-tree-click", () => folders.dock.click()],
   ["bloom-info-enter", () => details.dock.enter()],
   ["bloom-info-leave", () => details.dock.leave()],
   ["bloom-info-click", () => details.dock.click()],
@@ -91,11 +96,15 @@ for (const [event, run] of [
 document.addEventListener(
   "keydown",
   (event) => {
-    if (isInfoShortcut(event)) {
+    if (isTreeShortcut(event)) {
+      event.preventDefault();
+      event.stopPropagation();
+      folders.dock.click();
+    } else if (isInfoShortcut(event)) {
       event.preventDefault();
       event.stopPropagation();
       details.dock.click();
-    } else if (event.key === "Escape" && details.dock.escape()) {
+    } else if (event.key === "Escape" && (folders.dock.escape() || details.dock.escape())) {
       event.preventDefault();
       event.stopPropagation();
     }
@@ -109,10 +118,23 @@ croft.onNotification("workbench.layoutChanged", (params) => layoutEvents.push(pa
 
 // The info panel's docking and width are this view's state, which the host keeps (FR-10).
 croft.handle("lifecycle.saveState", () => ({
-  state: { info: { docked: details.dock.docked, width: details.width } },
+  state: {
+    tree: { docked: folders.dock.docked, width: folders.width },
+    info: { docked: details.dock.docked, width: details.width },
+  },
 }));
 croft.handle("lifecycle.restoreState", (params) => {
-  const saved = (params as { state?: { info?: { docked?: boolean; width?: number } } }).state;
+  const saved = (
+    params as {
+      state?: {
+        tree?: { docked?: boolean; width?: number };
+        info?: { docked?: boolean; width?: number };
+      };
+    }
+  ).state;
+  const shared = restoredTree(saved?.tree);
+  folders.setWidth(shared.width);
+  folders.dock.restore(shared.docked);
   const panel = restoredTree({ width: INFO_WIDTH, ...saved?.info });
   details.setWidth(panel.width);
   details.dock.restore(panel.docked);
@@ -202,7 +224,12 @@ croft.ready.then(async ({ theme }) => {
   });
   // Back to the grid, with the same files and filter and this item in view (FR-8).
   const leave = () => {
-    const handoff: Handoff = { id: carousel.item?.id, query, scope };
+    const handoff: Handoff = {
+      id: carousel.item?.id,
+      query,
+      scope,
+      tree: { docked: folders.dock.docked, width: folders.width },
+    };
     active = false;
     carousel.close();
     switchTo(croft, GRID, handoff).catch(report);
@@ -279,10 +306,25 @@ croft.ready.then(async ({ theme }) => {
   };
 
   const following = followFolder(croft, whole, (folder, change) => {
+    // The tree lists every folder, whichever one the carousel is scoped to.
+    tree.folder = folder;
     if (folder.kind === "failed") return;
     latest = folder;
     show(change);
   });
+
+  // A folder picked in the tree moves the carousel to it, on its first item (FR-6).
+  tree.addEventListener("bloom-jump", (event) => {
+    // A peek goes away with the choice; a docked tree stays.
+    folders.dock.pick();
+    scope = (event as CustomEvent<JumpDetail>).detail.section;
+    wantOpen = undefined;
+    drop();
+    show();
+  });
+  croft.request("projects.active").then((answer) => {
+    tree.root = (answer as { project?: { name?: string } } | null)?.project?.name ?? "";
+  }, report);
 
   /** The positions of what was shown mean nothing now: drop them, and wait for the new ones. */
   const drop = () => {
@@ -291,6 +333,10 @@ croft.ready.then(async ({ theme }) => {
     carousel.reset();
   };
   const take = (handoff: Handoff) => {
+    if (handoff.tree) {
+      folders.setWidth(handoff.tree.width);
+      folders.dock.restore(handoff.tree.docked);
+    }
     const plan = planHandoff({ scope, query }, handoff);
     active = true;
     wantOpen = handoff.id;
@@ -300,6 +346,7 @@ croft.ready.then(async ({ theme }) => {
       // Another index: nothing of the old one is shown, and the new one tells when it is there.
       query = plan.query;
       viewer.query = query;
+      tree.query = query;
       latest = undefined;
       following.then((folder) => folder.query(query)).catch(report);
       return;
@@ -324,6 +371,7 @@ croft.ready.then(async ({ theme }) => {
   viewer.addEventListener("bloom-show", (event) => {
     query = { ...query, filter: (event as CustomEvent<FilterEvent["filter"]>).detail };
     viewer.query = query;
+    tree.query = query;
     shown = "";
     following.then((folder) => folder.query(query)).catch(report);
   });
