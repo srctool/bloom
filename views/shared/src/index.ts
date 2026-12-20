@@ -83,6 +83,15 @@ export {
   TILE_SIZES,
   tileEdge,
 } from "./layout.js";
+export {
+  CAROUSEL,
+  GRID,
+  type Handoff,
+  readHandoff,
+  readLayout,
+  sameQuery,
+  switchTo,
+} from "./layouts.js";
 export { loadingLabel, waitingForImage } from "./loading.js";
 export { locate, openWith, parseFileUri, type Run, reveal } from "./opener.js";
 export {

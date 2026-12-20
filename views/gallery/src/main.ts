@@ -2,16 +2,23 @@
 // Copyright (C) 2026 Bloom contributors
 
 import type { BloomFolders, JumpDetail } from "@srctool/bloom-folders";
-import type { FilterEvent, IndexChanged, Item, PositionResult } from "@srctool/bloom-protocol";
+import type {
+  FilterEvent,
+  IndexChanged,
+  Item,
+  ItemsResult,
+  PositionResult,
+} from "@srctool/bloom-protocol";
 /** The gallery view: connects the grid to Croft and the sidecar. */
 import {
-  Carousel,
-  clampWidth,
+  CAROUSEL,
   connectView,
   copyPath,
+  EVERYTHING,
   type FolderState,
   followFolder,
   followTheme,
+  GRID,
   GridWindow,
   hostImages,
   hostSidecar,
@@ -20,20 +27,18 @@ import {
   isInfoShortcut,
   isTreeShortcut,
   locate,
-  NARROW_PX,
   openWith,
-  type Played,
-  Preloader,
   parseFileUri,
-  type Range,
+  readLayout,
   rename,
   restoredTree,
   reveal,
+  sameQuery,
   scoped,
   scopedSidecar,
+  switchTo,
   ThumbCache,
   TREE_WIDTH,
-  TreeDock,
   thumbLoader,
   trash,
   VideoFrames,
@@ -43,6 +48,7 @@ import type { GridState, ShownDetail } from "./gallery.js";
 import "./gallery.js";
 import { grabFrame } from "./grab.js";
 import "./menu.js";
+import { chromeStyle, drawer } from "./drawer.js";
 import "@srctool/bloom-folders";
 import "@srctool/bloom-viewer";
 
@@ -60,35 +66,13 @@ document.body.style.color = "var(--camo-color-on-surface, CanvasText)";
 // The folder tree (FR-6) on the left and the info panel (FR-10) on the right are drawn here,
 // beside the grid, because a peek has to lie over the grid and a view can't draw outside its own
 // frame. Docked a drawer takes a column; peeking it floats, joined to its toggle like a tab.
-const style = document.createElement("style");
-style.textContent = `
-  .frame { position: relative; display: flex; height: 100vh; overflow: hidden; }
-  .main { position: relative; flex: 1; min-width: 0; }
-  .side { flex: none; width: var(--width); min-width: 0; background: var(--camo-color-surface-container-low, Canvas); }
-  .side[hidden], .divider[hidden] { display: none; }
-  .side.peek { position: absolute; z-index: 3; top: var(--peek-top, 38px); bottom: 8px;
-    border: 1px solid var(--camo-color-outline-variant, ButtonBorder); border-top: 0;
-    box-shadow: 0 6px 24px rgb(0 0 0 / 0.28); overflow: hidden; }
-  .side.left.peek { left: var(--peek-x, 0px); border-radius: 0 0 10px 10px; }
-  .side.right.peek { right: var(--peek-x, 0px); border-radius: 0 0 10px 10px; }
-  .side.right { border-left: 1px solid var(--camo-color-outline-variant, ButtonBorder); }
-  .side.right.peek { border-left: 1px solid var(--camo-color-outline-variant, ButtonBorder); }
-  .divider { flex: none; width: 5px; z-index: 2; touch-action: none; cursor: col-resize; }
-  .divider.left { margin: 0 -2px 0 -2px; }
-  .divider.right { margin: 0 -2px 0 -2px; }
-  .divider:hover, .divider.dragging, .divider:focus-visible { background: var(--camo-color-primary, Highlight); opacity: 0.5; outline: none; }
-`;
-document.head.append(style);
+document.head.append(chromeStyle());
 const frame = document.createElement("div");
 frame.className = "frame";
 const main = document.createElement("div");
 main.className = "main";
 const gallery = document.createElement("bloom-gallery");
 main.append(gallery);
-// The carousel lies over the grid, which keeps its place underneath (AC-3).
-const viewer = document.createElement("bloom-viewer");
-viewer.hidden = true;
-main.append(viewer);
 const menu = document.createElement("bloom-menu");
 menu.hidden = true;
 document.body.append(menu);
@@ -96,120 +80,18 @@ document.body.append(menu);
 const tree: BloomFolders = document.createElement("bloom-folders");
 const infoPanel = document.createElement("bloom-info");
 
-/** The bar showing now: the carousel's while it's open, else the grid's. */
-const bar = () => (viewer.hidden ? gallery : viewer);
-
-interface Drawer {
-  side: HTMLElement;
-  divider: HTMLElement;
-  dock: TreeDock;
-  width: number;
-  setWidth(width: number): void;
-  /** Follows the window's width: below `NARROW_PX` the drawer only peeks. */
-  watchNarrow(): void;
-}
-
-/** A drawer beside the main view: the same rules for the tree and for the info panel (#69 A7). */
-function drawer(
-  edge: "left" | "right",
-  label: string,
-  content: HTMLElement,
-  toggle: "tree" | "info",
-  start: number,
-  changed: () => void,
-): Drawer {
-  const side = document.createElement("aside");
-  side.className = `side ${edge}`;
-  side.hidden = true;
-  side.append(content);
-  const divider = document.createElement("div");
-  divider.className = `divider ${edge}`;
-  divider.hidden = true;
-  divider.tabIndex = 0;
-  divider.setAttribute("role", "separator");
-  divider.setAttribute("aria-orientation", "vertical");
-  divider.setAttribute("aria-label", `${label} width`);
-  divider.setAttribute("aria-valuemin", String(TREE_WIDTH.min));
-  divider.setAttribute("aria-valuemax", String(TREE_WIDTH.max));
-  const self: Drawer = {
-    side,
-    divider,
-    width: start,
-    setWidth(width) {
-      self.width = clampWidth(width);
-      side.style.setProperty("--width", `${self.width}px`);
-      divider.setAttribute("aria-valuenow", String(self.width));
-    },
-    watchNarrow() {
-      // The window's own width stands in for the host's side panel, which a view can't measure yet.
-      const narrow = matchMedia(`(max-width: ${NARROW_PX - 1}px)`);
-      self.dock.setNarrow(narrow.matches);
-      narrow.addEventListener("change", () => self.dock.setNarrow(narrow.matches));
-    },
-    dock: new TreeDock(
-      { set: (run, ms) => setTimeout(run, ms), clear: (handle) => clearTimeout(handle as number) },
-      () => {
-        side.hidden = !self.dock.visible;
-        side.classList.toggle("peek", !self.dock.takesSpace);
-        divider.hidden = !self.dock.takesSpace;
-        if (self.dock.peeking) {
-          // Flush under the toolbar and lined up with its toggle, which turns into a tab, so the
-          // two read as one piece (#69 A8).
-          const box = frame.getBoundingClientRect();
-          const header = bar().shadowRoot?.querySelector(".bar")?.getBoundingClientRect();
-          const button = bar()
-            .shadowRoot?.querySelector(`[data-toggle="${toggle}"]`)
-            ?.getBoundingClientRect();
-          if (header)
-            side.style.setProperty("--peek-top", `${Math.round(header.bottom - box.top)}px`);
-          if (button) {
-            const x = edge === "left" ? button.left - box.left : box.right - button.right;
-            side.style.setProperty("--peek-x", `${Math.max(0, Math.round(x))}px`);
-          }
-        }
-        changed();
-      },
-    ),
-  };
-  self.setWidth(start);
-  side.addEventListener("pointerenter", () => self.dock.enter());
-  side.addEventListener("pointerleave", () => self.dock.leave());
-  side.addEventListener("focusin", () => self.dock.enter());
-  side.addEventListener("focusout", () => self.dock.leave());
-  divider.addEventListener("pointerdown", (event) => {
-    divider.setPointerCapture(event.pointerId);
-    divider.classList.add("dragging");
-  });
-  divider.addEventListener("pointermove", (event) => {
-    if (!divider.hasPointerCapture(event.pointerId)) return;
-    const box = frame.getBoundingClientRect();
-    self.setWidth(edge === "left" ? event.clientX - box.left : box.right - event.clientX);
-  });
-  for (const done of ["pointerup", "pointercancel"]) {
-    divider.addEventListener(done, () => divider.classList.remove("dragging"));
-  }
-  divider.addEventListener("keydown", (event) => {
-    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-    event.preventDefault();
-    // Arrows move the edge the way they point; a right drawer grows as its edge goes left.
-    const sign = (event.key === "ArrowRight" ? 1 : -1) * (edge === "left" ? 1 : -1);
-    self.setWidth(self.width + sign * TREE_WIDTH.step);
-  });
-  return self;
-}
+const surroundings = { frame, bar: () => gallery as HTMLElement };
 
 // What the info panel shows: the carousel's item, else the grid's selected one. It's asked for
 // only while the panel is visible.
 let tell = () => {};
-const folders = drawer("left", "Folder tree", tree, "tree", TREE_WIDTH.start, () => {
+const folders = drawer(surroundings, "left", "Folder tree", tree, "tree", TREE_WIDTH.start, () => {
   gallery.treeOpen = folders.dock.visible;
-  viewer.treeOpen = folders.dock.visible;
-  gallery.treePeeking = viewer.treePeeking = folders.dock.peeking && !folders.dock.takesSpace;
+  gallery.treePeeking = folders.dock.peeking && !folders.dock.takesSpace;
 });
-const details = drawer("right", "Info panel", infoPanel, "info", INFO_WIDTH, () => {
+const details = drawer(surroundings, "right", "Info panel", infoPanel, "info", INFO_WIDTH, () => {
   gallery.infoVisible = details.dock.visible;
-  viewer.infoVisible = details.dock.visible;
-  gallery.infoPeeking = viewer.infoPeeking = details.dock.peeking && !details.dock.takesSpace;
+  gallery.infoPeeking = details.dock.peeking && !details.dock.takesSpace;
   tell();
 });
 frame.append(folders.side, folders.divider, main, details.divider, details.side);
@@ -227,7 +109,6 @@ for (const [name, drawn] of [
     [`bloom-${name}-click`, () => drawn.dock.click()],
   ] as const) {
     gallery.addEventListener(event, run);
-    viewer.addEventListener(event, run);
   }
 }
 // In the capture phase, so the shortcuts and Esc work wherever focus is, the carousel included.
@@ -316,87 +197,52 @@ croft.ready.then(async ({ theme }) => {
   croft.request("projects.active").then((answer) => {
     const name = (answer as { project?: { name?: string } } | null)?.project?.name ?? "";
     gallery.root = name;
-    viewer.root = name;
     tree.root = name;
   }, report);
-  // Pictures beside the shown one load in the background at the lowest priority, two at a time,
-  // nearest first; a jump drops the ones out of range. Kept decoded: an image only started would
-  // be dropped and decoded again when the carousel steps onto it (#69 C, #94).
-  const preloads = new Preloader((_id, url) => {
-    const image = new Image();
-    image.fetchPriority = "low";
-    image.src = url;
-    return {
-      done: image.decode().catch(() => {}),
-      // Letting go of the address stops a load still under way.
-      cancel: () => image.removeAttribute("src"),
-    };
-  });
   const info = new ItemInfo(sidecar, () => {
     infoPanel.info = info.value;
   });
   tell = () => {
     const selected = gallery.selection;
-    const id = details.dock.visible
-      ? (carousel.item?.id ?? (selected === undefined ? undefined : grid.item(selected)?.id))
-      : undefined;
+    const id = details.dock.visible && selected !== undefined ? grid.item(selected)?.id : undefined;
     infoPanel.empty = id === undefined;
     info.show(id).catch(report);
   };
   // The panel can be open before the sidecar is asked about anything.
   gallery.addEventListener("bloom-select", () => tell());
-  viewer.addEventListener("bloom-played", (event) => {
-    infoPanel.played = (event as CustomEvent<Played | undefined>).detail;
-  });
-  const carousel: Carousel = new Carousel(
-    sidecar,
-    thumbs,
-    (id, url) => preloads.preload(id, url),
-    () => {
-      const open = carousel.position !== undefined;
-      viewer.hidden = !open;
-      gallery.inert = open;
-      if (carousel.position === undefined) {
-        // A video must not keep playing behind the grid.
-        viewer.item = undefined;
-        viewer.media = undefined;
-        tell();
-        return;
-      }
-      viewer.position = carousel.position;
-      viewer.total = carousel.total;
-      viewer.item = carousel.item;
-      viewer.media = carousel.media;
-      viewer.thumb = carousel.thumb;
-      viewer.strip = carousel.strip();
-      tell();
-    },
-    cache,
-    (ids) => preloads.keep(ids),
-    images,
-  );
-  viewer.addEventListener("bloom-original", () => {
-    carousel.original().catch(report);
-  });
-  const leave = () => {
-    const position = carousel.close();
-    if (position !== undefined) gallery.reveal(position).catch(report);
+  // The carousel is its own view and layout (#64): choosing a picture hands it over.
+  const query = { current: EVERYTHING as FilterEvent };
+  const openCarousel = (item: Item | undefined) => {
+    if (!item) return;
+    switchTo(croft, CAROUSEL, { id: item.id, query: query.current, scope: chosen }).catch(report);
   };
   gallery.addEventListener("bloom-open", (event) => {
-    carousel.open((event as CustomEvent<number>).detail).catch(report);
-    viewer.updateComplete.then(() => viewer.focus());
+    openCarousel(grid.item((event as CustomEvent<number>).detail));
   });
-  viewer.addEventListener("bloom-range", (event) => {
-    carousel.see((event as CustomEvent<Range>).detail).catch(report);
-  });
-  viewer.addEventListener("bloom-close", leave);
-  viewer.addEventListener("bloom-step", (event) => {
-    carousel.step((event as CustomEvent<number>).detail).catch(report);
-  });
-  viewer.addEventListener("bloom-goto", (event) => {
-    carousel.open((event as CustomEvent<number>).detail).catch(report);
-    // The button just used may leave the filmstrip; keep the keys working.
-    viewer.focus();
+  // Back from the carousel: the same files and filter, with the item it was on in view.
+  let wantReveal: string | undefined;
+  const revealWanted = async () => {
+    if (wantReveal === undefined || !latest) return;
+    const id = wantReveal;
+    try {
+      const params = { indexId: latest.indexId, id };
+      const { index } = (await sidecar.call("bloom.position", params)) as PositionResult;
+      if (wantReveal === id) {
+        wantReveal = undefined;
+        await gallery.reveal(index);
+      }
+    } catch {
+      // Not found yet (still walking) or filtered out: the next folder update tries again.
+    }
+  };
+  croft.onNotification("workbench.layoutChanged", (params) => {
+    const layout = readLayout(params);
+    if (layout?.layoutId !== GRID) return;
+    const { id, query: asked, scope } = layout.handoff;
+    if (scope !== chosen && (scope !== undefined || chosen !== undefined)) choose(scope);
+    if (asked && !sameQuery(asked, query.current)) gallery.show(asked.filter);
+    wantReveal = id;
+    revealWanted().catch(report);
   });
 
   // The context menu and ⌘⌫ (FR-12). Reveal and Open With go through the host (0.2.0).
@@ -420,14 +266,9 @@ croft.ready.then(async ({ theme }) => {
     const { position, x, y } = (event as CustomEvent<MenuDetail>).detail;
     offer(grid.fresh(position), x, y);
   });
-  viewer.addEventListener("bloom-menu", (event) => {
-    const { x, y } = (event as CustomEvent<MenuDetail>).detail;
-    offer(carousel.item, x, y);
-  });
   gallery.addEventListener("bloom-trash", (event) => {
     toTrash(grid.fresh((event as CustomEvent<number>).detail));
   });
-  viewer.addEventListener("bloom-trash", () => toTrash(carousel.item));
   menu.addEventListener("bloom-choose", (event) => {
     if (!target) return;
     const chosen = (event as CustomEvent<string>).detail;
@@ -459,8 +300,7 @@ croft.ready.then(async ({ theme }) => {
     if (stale) grid.stale(stale);
     grid.moved();
     gallery.invalidate();
-    carousel.folder(latest.indexId, view.total, stale).catch(report);
-    if (stale && carousel.item && stale.includes(carousel.item.id)) info.refresh().catch(report);
+    revealWanted().catch(report);
     if (selected !== undefined) {
       const params = { indexId: latest.indexId, id: kept ?? "" };
       sidecar.call("bloom.position", params).then(
@@ -474,19 +314,10 @@ croft.ready.then(async ({ theme }) => {
   const choose = (folder: string | undefined) => {
     chosen = folder;
     gallery.scope = folder;
-    const open = carousel.position !== undefined;
-    carousel.close();
-    carousel.reset();
     grid.reset();
     gallery.restart();
     shown = "";
     show();
-    if (open) {
-      carousel
-        .open(0)
-        .then(() => carousel.again())
-        .catch(report);
-    }
   };
   tree.addEventListener("bloom-jump", (event) => {
     // A peek goes away with the choice; a docked tree stays (FR-6).
@@ -517,23 +348,20 @@ croft.ready.then(async ({ theme }) => {
     const position = await locate(whole, latest.indexId, latest.sections, file);
     if (position === undefined) return { handled: false };
     // Every folder is shown again, so the position is the one in the whole index.
-    if (chosen !== undefined) {
-      carousel.close();
-      choose(undefined);
-    }
-    await carousel.open(position);
-    viewer.updateComplete.then(() => viewer.focus());
+    if (chosen !== undefined) choose(undefined);
+    const { items } = (await whole.call("bloom.items", {
+      indexId: latest.indexId,
+      from: position,
+      count: 1,
+    })) as ItemsResult;
+    openCarousel(items[0]);
     return { handled: true };
   });
-  // The carousel's "Show" is the grid's: one filter, so switching views keeps it (#13).
-  viewer.addEventListener("bloom-show", (event) => {
-    gallery.show((event as CustomEvent<FilterEvent["filter"]>).detail);
-  });
   gallery.addEventListener("bloom-filter", (event) => {
-    const query = (event as CustomEvent<FilterEvent>).detail;
-    viewer.query = query;
-    tree.query = query;
-    following.then((folder) => folder.query(query)).catch(report);
+    const asked = (event as CustomEvent<FilterEvent>).detail;
+    query.current = asked;
+    tree.query = asked;
+    following.then((folder) => folder.query(asked)).catch(report);
   });
   await following;
 });
