@@ -18,11 +18,11 @@ import {
   ItemInfo,
   isInfoShortcut,
   isTreeShortcut,
-  KEEP_URLS,
   locate,
   NARROW_PX,
   openWith,
   type Played,
+  Preloader,
   parseFileUri,
   type Range,
   rename,
@@ -316,20 +316,19 @@ croft.ready.then(async ({ theme }) => {
     viewer.root = name;
     tree.root = name;
   }, report);
-  // Decoded pictures are kept for the items around the shown one: an image that was only
-  // started would be dropped and decoded again when the carousel steps onto it (#69 C).
-  const decoded = new Map<string, HTMLImageElement>();
-  const preload = (id: string, url: string) => {
+  // Pictures beside the shown one load in the background at the lowest priority, two at a time,
+  // nearest first; a jump drops the ones out of range. Kept decoded: an image only started would
+  // be dropped and decoded again when the carousel steps onto it (#69 C, #94).
+  const preloads = new Preloader((_id, url) => {
     const image = new Image();
+    image.fetchPriority = "low";
     image.src = url;
-    image.decode().catch(() => {});
-    decoded.delete(id);
-    decoded.set(id, image);
-    for (const oldest of decoded.keys()) {
-      if (decoded.size <= KEEP_URLS) break;
-      decoded.delete(oldest);
-    }
-  };
+    return {
+      done: image.decode().catch(() => {}),
+      // Letting go of the address stops a load still under way.
+      cancel: () => image.removeAttribute("src"),
+    };
+  });
   const info = new ItemInfo(sidecar, () => {
     infoPanel.info = info.value;
   });
@@ -349,7 +348,7 @@ croft.ready.then(async ({ theme }) => {
   const carousel: Carousel = new Carousel(
     sidecar,
     thumbs,
-    preload,
+    (id, url) => preloads.preload(id, url),
     () => {
       const open = carousel.position !== undefined;
       viewer.hidden = !open;
@@ -370,6 +369,7 @@ croft.ready.then(async ({ theme }) => {
       tell();
     },
     cache,
+    (ids) => preloads.keep(ids),
   );
   const leave = () => {
     const position = carousel.close();

@@ -6,7 +6,7 @@
  * folders, with the items, thumbnails and addresses around it.
  */
 import type { Item, PositionResult } from "@srctool/bloom-protocol";
-
+import { PRELOAD_EACH_SIDE } from "./preload.js";
 import type { Sidecar } from "./sidecar.js";
 import { around, type Media, MediaUrls } from "./slides.js";
 import type { Range } from "./strip.js";
@@ -15,7 +15,7 @@ import type { ThumbLoader } from "./thumbs.js";
 import { GridWindow } from "./window.js";
 
 /** Items on each side whose files are fetched ahead (NFR-4): stepping a few times quickly still lands on a sharp picture. */
-const AHEAD = 3;
+const AHEAD = PRELOAD_EACH_SIDE;
 
 export interface StripEntry {
   position: number;
@@ -45,12 +45,14 @@ export class Carousel {
     changed: () => void,
     /** The grid's, so a thumbnail seen in one is there for the other (#69 C). */
     cache: ThumbCache = new ThumbCache(),
+    /** Which pictures are in range, nearest first, so the rest of the preloading stops. */
+    keep?: (ids: string[]) => void,
   ) {
     this.#sidecar = sidecar;
     this.#changed = changed;
     this.#window = new GridWindow(sidecar, thumbs, () => this.#refresh(), cache);
     this.#strip = new GridWindow(sidecar, thumbs, changed, cache);
-    this.#urls = new MediaUrls(sidecar, preload, changed);
+    this.#urls = new MediaUrls(sidecar, preload, changed, keep);
   }
 
   /** `undefined` while closed. */
