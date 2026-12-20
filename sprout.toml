@@ -2,7 +2,7 @@
 id = "srctool.bloom"
 name = "Bloom"
 version = "0.1.0"
-api = "^0.4"
+api = "^0.5"
 license = "MPL-2.0"
 icon = "icon.svg"
 
@@ -28,6 +28,8 @@ required = true
 
 [[parts]]
 id = "video"
+# Picture-in-picture needs the frame to allow it; Croft sets that from this permission (#107).
+permissions = { ui = { pictureInPicture = true } }
 
 [[parts]]
 id = "formats"            # any format through FFmpeg (BL-5)
@@ -55,8 +57,6 @@ entry = "views/gallery/dist/carousel.html"
 # view can't do, and today's host can neither hide a side view nor tell it its width.
 [workbench]
 layout = ["main:gallery"]
-# Bloom draws its folder tree inside the grid view, so Croft's tree duplicates it.
-fileTree = "hide"
 
 [[contributes.workbench.layouts]]
 id = "grid"

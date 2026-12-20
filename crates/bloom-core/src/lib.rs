@@ -16,7 +16,7 @@ pub mod thumbs;
 pub mod walk;
 
 /// The plugin API version range this sprout is built against (`api` in `sprout.toml`).
-pub const API: &str = "^0.4";
+pub const API: &str = "^0.5";
 
 #[cfg(test)]
 mod tests {
