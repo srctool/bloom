@@ -413,6 +413,130 @@
           "required": ["error"]
         }
       ]
+    },
+    "PlayCaps": {
+      "description": "What the viewer's webview can do, as media types with their codecs, e.g. `video/mp4; codecs=\"avc1.640028\"`: `mime` are the ones an element plays (`canPlayType`), `mse` the ones a SourceBuffer takes (`MediaSource.isTypeSupported`).",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mime": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "mse": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "PlayParams": {
+      "type": "object",
+      "required": ["id", "caps"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "caps": {
+          "$ref": "#/definitions/PlayCaps"
+        },
+        "at": {
+          "description": "Where to start, in seconds. The direct plan doesn't use it.",
+          "type": "number",
+          "minimum": 0
+        },
+        "audioTrack": {
+          "description": "The `id` of an audio track. The direct plan doesn't use it.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "subtitle": {
+          "description": "The `id` of a subtitle track. The direct plan doesn't use it.",
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "AudioTrack": {
+      "type": "object",
+      "required": ["id", "codec", "default"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "The stream's index in the file.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "codec": { "type": "string" },
+        "language": { "type": "string" },
+        "title": { "type": "string" },
+        "channels": { "type": "integer", "minimum": 1 },
+        "default": { "type": "boolean" }
+      }
+    },
+    "SubtitleTrack": {
+      "type": "object",
+      "required": ["id", "codec", "image"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "The stream's index in the file.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "codec": { "type": "string" },
+        "language": { "type": "string" },
+        "title": { "type": "string" },
+        "image": {
+          "description": "A picture (PGS, VobSub): burned in, not shown as text.",
+          "type": "boolean"
+        }
+      }
+    },
+    "PlayResult": {
+      "type": "object",
+      "required": ["playId", "plan", "mime", "tracks"],
+      "additionalProperties": false,
+      "properties": {
+        "playId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "plan": {
+          "enum": ["direct", "remux", "transcode"]
+        },
+        "url": {
+          "description": "The host's streaming URL; present for the direct plan.",
+          "type": "string",
+          "minLength": 1
+        },
+        "mime": {
+          "description": "The container's type for a direct plan; for the others the type to give `addSourceBuffer`.",
+          "type": "string",
+          "minLength": 1
+        },
+        "durationMs": {
+          "description": "Left out when it isn't known (no ffprobe).",
+          "type": "integer",
+          "minimum": 0
+        },
+        "tracks": {
+          "type": "object",
+          "required": ["audio", "subtitles"],
+          "additionalProperties": false,
+          "properties": {
+            "audio": {
+              "type": "array",
+              "items": { "$ref": "#/definitions/AudioTrack" }
+            },
+            "subtitles": {
+              "type": "array",
+              "items": { "$ref": "#/definitions/SubtitleTrack" }
+            }
+          }
+        }
+      }
     }
   }
 }

@@ -20,7 +20,9 @@ memory = { views = "100MB", sidecar = "60MB" }
 # Writing the project is for Rename and Move to Trash only, both through the host (NFR-6); the
 # clipboard is written by Copy Path. `direct` lets the sidecar walk and decode the files where
 # they are (ADR-64).
-permissions = { fs = { read = ["project"], write = ["project"], direct = ["project"] }, clipboard = ["write"] }
+# `system.open` is Open in default app, the way out for a file Bloom can't play (AC-12); Croft asks
+# for it at run time.
+permissions = { fs = { read = ["project"], write = ["project"], direct = ["project"] }, clipboard = ["write"], system = { open = true } }
 
 [[parts]]
 id = "viewer"
@@ -105,6 +107,11 @@ title = "Bloom: File Address"
 id = "bloom.info"
 part = "viewer"
 title = "Bloom: File Information"
+
+[[contributes.commands]]
+id = "bloom.play"
+part = "viewer"
+title = "Bloom: Play"
 
 [[contributes.openers]]
 id = "media"

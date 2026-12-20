@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Bloom contributors
 
 export { connectView, type ViewClient } from "@srctool/sprout";
+export { APPEND_TYPES, collectCaps, PLAY_TYPES, webviewCaps } from "./caps.js";
 /** What Bloom's views share: the connection to Croft and the way to the sidecar. */
 export { Carousel, type StripEntry } from "./carousel.js";
 export { type Crumb, crumbs } from "./crumbs.js";

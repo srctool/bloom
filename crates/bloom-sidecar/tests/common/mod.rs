@@ -10,6 +10,8 @@
 
 use std::time::Duration;
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use bloom_sidecar::Config;
 use croft_protocol::codec::MessageCodec;
 use croft_protocol::handshake::{self, IdRef, InitializeParams, SproutInfo};
@@ -42,6 +44,16 @@ pub struct Host {
     pub cache: tempfile::TempDir,
     /// The id `projects.active` answers with: the window may show another project by now.
     pub active: String,
+    /// What `ffprobe` prints; `None` is a device with no `ffprobe` on `PATH`.
+    pub ffprobe: Option<String>,
+    /// How `ffprobe` ends, and what it says on stderr.
+    pub ffprobe_exit: i64,
+    pub ffprobe_stderr: String,
+    /// Sends the output and the exit before the answer to `process.spawn`, which the real host
+    /// may do.
+    pub output_first: bool,
+    /// The command and arguments of every `process.spawn` the sidecar asked for.
+    pub spawned: Vec<(String, Vec<String>)>,
 }
 
 impl Host {
@@ -110,6 +122,11 @@ impl Host {
             self.send(Message::Response(answer)).await;
         }
         if let Message::Request(request) = &message
+            && request.method == "process.spawn"
+        {
+            self.spawn(request.clone()).await;
+        }
+        if let Message::Request(request) = &message
             && request.method == "fs.watch"
         {
             let uri = request.params.clone().unwrap()["uri"].clone();
@@ -136,6 +153,60 @@ impl Host {
             self.send(Message::Response(answer)).await;
         }
         message
+    }
+
+    /// Answers `process.spawn` the way the host does: an id, then the output and the exit.
+    async fn spawn(&mut self, request: Request) {
+        let params = request.params.clone().unwrap();
+        let command = params["command"].as_str().unwrap().to_owned();
+        let args: Vec<String> = params["args"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|arg| arg.as_str().unwrap().to_owned())
+            .collect();
+        self.spawned.push((command.clone(), args));
+        let Some(json) = self.ffprobe.clone().filter(|_| command == "ffprobe") else {
+            let answer = request.err(RpcError::new(ErrorCode::NotFound));
+            self.send(Message::Response(answer)).await;
+            return;
+        };
+        let id = format!("pr{}", self.spawned.len());
+        let mut notices = Vec::new();
+        for chunk in json.as_bytes().chunks(16 * 1024) {
+            notices.push(Notification::new(
+                "process.output",
+                Some(json!({
+                    "processId": id, "stream": "stdout", "encoding": "base64",
+                    "data": STANDARD.encode(chunk),
+                })),
+            ));
+        }
+        if !self.ffprobe_stderr.is_empty() {
+            notices.push(Notification::new(
+                "process.output",
+                Some(json!({
+                    "processId": id, "stream": "stderr", "encoding": "base64",
+                    "data": STANDARD.encode(&self.ffprobe_stderr),
+                })),
+            ));
+        }
+        notices.push(Notification::new(
+            "process.exit",
+            Some(json!({ "processId": id, "code": self.ffprobe_exit })),
+        ));
+        let answer = request.ok(json!({ "processId": id }));
+        if self.output_first {
+            for notice in notices {
+                self.send(Message::Notification(notice)).await;
+            }
+            self.send(Message::Response(answer)).await;
+        } else {
+            self.send(Message::Response(answer)).await;
+            for notice in notices {
+                self.send(Message::Notification(notice)).await;
+            }
+        }
     }
 
     pub async fn notify(&mut self, method: &str, params: Value) {
@@ -199,6 +270,11 @@ pub fn start(config: Config) -> (Host, JoinHandle<Result<Exit, SproutError>>) {
         unserved: Vec::new(),
         cache: tempfile::tempdir().expect("temp"),
         active: "p1".to_owned(),
+        ffprobe: None,
+        ffprobe_exit: 0,
+        ffprobe_stderr: String::new(),
+        output_first: false,
+        spawned: Vec::new(),
     };
     (host, task)
 }

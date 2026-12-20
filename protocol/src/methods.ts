@@ -101,6 +101,43 @@ export interface MediaParams {
 export interface MediaResult {
   url: string;
 }
+export interface PlayCaps {
+  /** Types an element plays: `video/mp4; codecs="avc1.640028"` (`canPlayType`). */
+  mime: string[];
+  /** Types a SourceBuffer takes (`MediaSource.isTypeSupported`). */
+  mse: string[];
+}
+export interface PlayParams {
+  id: string;
+  caps: PlayCaps;
+  at?: number;
+  audioTrack?: number;
+  subtitle?: number;
+}
+export interface AudioTrack {
+  id: number;
+  codec: string;
+  language?: string;
+  title?: string;
+  channels?: number;
+  default: boolean;
+}
+export interface SubtitleTrack {
+  id: number;
+  codec: string;
+  language?: string;
+  title?: string;
+  image: boolean;
+}
+export interface PlayResult {
+  playId: string;
+  plan: PlayPlan;
+  /** Present for the direct plan. */
+  url?: string;
+  mime: string;
+  durationMs?: number;
+  tracks: { audio: AudioTrack[]; subtitles: SubtitleTrack[] };
+}
 export interface InfoParams {
   id: string;
 }

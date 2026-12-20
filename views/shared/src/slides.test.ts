@@ -99,3 +99,81 @@ test("NFR-4 stepping on leaves the files no longer wanted unfetched", async () =
   await Promise.all([first, second]);
   assert.deepEqual(asked, ["a", "x"]);
 });
+
+test("FR-16 a video the webview plays directly is shown from the address bloom.play gives", async () => {
+  const asked: unknown[] = [];
+  const caps = { mime: ['video/mp4; codecs="avc1.640028"'], mse: [] };
+  const sidecar = fakeSidecar({
+    "bloom.play": (params) => {
+      asked.push(params);
+      return {
+        playId: "p1",
+        plan: "direct",
+        url: "u:v",
+        mime: "video/mp4",
+        tracks: { audio: [], subtitles: [] },
+      };
+    },
+  });
+  const urls = new MediaUrls(
+    sidecar,
+    () => {},
+    () => {},
+    undefined,
+    undefined,
+    0,
+    () => caps,
+  );
+  await urls.want([item("v", "video"), item("i")]);
+  assert.deepEqual(asked, [{ id: "v", caps }]);
+  assert.deepEqual(urls.get("v"), { url: "u:v" });
+  // A picture still goes to bloom.media, which this sidecar doesn't serve.
+  assert.deepEqual(urls.get("i"), { error: "The fake sidecar doesn't serve bloom.media." });
+});
+
+test("FR-16 a video that needs repacking or converting says so until the stream exists", async () => {
+  for (const [plan, words] of [
+    ["remux", "repacking"],
+    ["transcode", "converting"],
+  ] as const) {
+    const sidecar = fakeSidecar({
+      "bloom.play": () => ({
+        playId: "p1",
+        plan,
+        mime: "video/mp4",
+        tracks: { audio: [], subtitles: [] },
+      }),
+    });
+    const urls = new MediaUrls(
+      sidecar,
+      () => {},
+      () => {},
+      undefined,
+      undefined,
+      0,
+      () => ({ mime: [], mse: [] }),
+    );
+    await urls.want([item("v", "video")]);
+    const held = urls.get("v");
+    assert.ok(held && "error" in held && held.error.includes(words), plan);
+  }
+});
+
+test("FR-16 a video nothing can play shows the sidecar's reason", async () => {
+  const sidecar = fakeSidecar({
+    "bloom.play": () => {
+      throw new Error("Bloom can't play a.mkv without FFmpeg.");
+    },
+  });
+  const urls = new MediaUrls(
+    sidecar,
+    () => {},
+    () => {},
+    undefined,
+    undefined,
+    0,
+    () => ({ mime: [], mse: [] }),
+  );
+  await urls.want([item("v", "video")]);
+  assert.deepEqual(urls.get("v"), { error: "Bloom can't play a.mkv without FFmpeg." });
+});
