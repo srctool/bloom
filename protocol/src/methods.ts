@@ -101,6 +101,20 @@ export interface MediaParams {
 export interface MediaResult {
   url: string;
 }
+/** `bloom.image`: a picture the webview can't show, decoded by Bloom (FR-20). */
+export interface ImageParams {
+  id: string;
+  /** The longer side wanted; at most 2560. */
+  maxSize?: number;
+  /** The page of a multi-page TIFF, from 0. */
+  page?: number;
+}
+export interface ImageResult {
+  /** A `data:` URL of a WebP. */
+  url: string;
+  /** The file's pages: 1 for everything but a multi-page TIFF. */
+  pages: number;
+}
 export interface PlayCaps {
   /** Types an element plays: `video/mp4; codecs="avc1.640028"` (`canPlayType`). */
   mime: string[];

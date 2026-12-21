@@ -188,6 +188,11 @@ export class Carousel {
     if (this.#item) await this.#urls.original(this.#item);
   }
 
+  /** Shows another page of the shown multi-page picture (a TIFF). */
+  async showPage(page: number): Promise<void> {
+    if (this.#item) await this.#urls.showPage(this.#item, page);
+  }
+
   /** Applies a track choice to the shown video (FR-19); see `MediaUrls.choose`. */
   async chooseTracks(choice: TrackChoice): Promise<Change> {
     return this.#item ? this.#urls.choose(this.#item, choice) : "none";

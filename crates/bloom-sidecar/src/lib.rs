@@ -39,7 +39,7 @@ use bloom_core::walk::MediaKind;
 use ffmpeg::Ffmpeg;
 use gallery::Gallery;
 use info::InfoParams;
-use media::MediaParams;
+use media::{ImageParams, MediaParams};
 use play::{PlayParams, Player, SeekParams, StopParams, SubtitlesParams, TracksParams};
 use process::Processes;
 use thumbs::{CancelParams, Thumbs, ThumbsParams};
@@ -52,6 +52,7 @@ pub const COMMANDS: &[&str] = &[
     "bloom.thumbs",
     "bloom.thumbs.cancel",
     "bloom.media",
+    "bloom.image",
     "bloom.info",
     "bloom.play",
     "bloom.play.seek",
@@ -194,6 +195,11 @@ async fn call(
                 Some(streamed) => reply(streamed),
                 None => reply(media::inline(item).await?),
             }
+        }
+        "bloom.image" => {
+            let params: ImageParams = read(args)?;
+            let item = state.gallery.item(&ItemId::from(params.id.clone()))?;
+            reply(media::image(item, params).await?)
         }
         "bloom.info" => {
             let params: InfoParams = read(args)?;
