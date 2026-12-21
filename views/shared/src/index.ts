@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (C) 2026 Bloom contributors
 
+export type { PlayState } from "@srctool/bloom-protocol";
 export { connectView, type ViewClient } from "@srctool/sprout";
 export { APPEND_TYPES, collectCaps, PLAY_TYPES, webviewCaps } from "./caps.js";
 /** What Bloom's views share: the connection to Croft and the way to the sidecar. */
@@ -98,6 +99,24 @@ export {
   switchTo,
 } from "./layouts.js";
 export { loadingLabel, waitingForImage } from "./loading.js";
+export {
+  type BufferLike,
+  KEEP_AHEAD_S,
+  KEEP_BEHIND_S,
+  MseController,
+  type RangesLike,
+  type Seek,
+  seekDecision,
+} from "./mse.js";
+export {
+  type MediaSourceLike,
+  MsePlayer,
+  type Platform,
+  type PlayerHost,
+  type Stream,
+  type VideoLike,
+  webviewPlatform,
+} from "./mseplayer.js";
 export { locate, openWith, parseFileUri, type Run, reveal } from "./opener.js";
 export {
   advanceAfterEnd,
@@ -126,6 +145,8 @@ export { scanMessage } from "./scan.js";
 export { type Scoped, type ScopedSidecar, scoped, scopedSidecar } from "./scope.js";
 export { fakeSidecar, type Host, hostSidecar, type Sidecar } from "./sidecar.js";
 export { around, KEEP_URLS, type Media, MediaUrls } from "./slides.js";
+export { hostStreams, PLAY_STATE_TOPIC, type StreamHost } from "./streamhost.js";
+export { pull, type Read, type ReadResult, type Sink } from "./streampull.js";
 export { inView, type Range, scrollFor } from "./strip.js";
 export { applyTheme, followTheme, schemeOf } from "./theme.js";
 export { KEEP_THUMBS, ThumbCache } from "./thumbcache.js";

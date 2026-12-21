@@ -18,18 +18,24 @@ import {
   keptByControl,
   loadingLabel,
   type Media,
+  MsePlayer,
   type Played,
+  type PlayState,
   panned,
   type Range,
   SHOWS,
+  type StreamHost,
   type StripEntry,
   startsPan,
+  steppedDown,
   togglePlay,
   waitingForImage,
+  webviewPlatform,
   type Zoom,
   zoomed,
 } from "@srctool/bloom-shared";
 import { css, html, LitElement, nothing, type PropertyValues } from "lit";
+import { ifDefined } from "lit/directives/if-defined.js";
 import { repeat } from "lit/directives/repeat.js";
 import "./controls.js";
 import "./info.js";
@@ -89,6 +95,8 @@ export class BloomViewer extends LitElement {
     speed: { state: true },
     query: { attribute: false },
     played: { state: true },
+    streams: { attribute: false },
+    quality: { state: true },
     player: { state: true },
     fullscreen: { type: Boolean },
   };
@@ -321,6 +329,10 @@ export class BloomViewer extends LitElement {
   /** The `<video>` on screen, which the control bar drives. */
   declare private player: HTMLVideoElement | undefined;
   declare fullscreen: boolean;
+  /** The host's streams, to play a converted video (FR-16); without it one can't be played. */
+  declare streams: StreamHost | undefined;
+  /** The quality the converted video is at, for the control bar's chip. */
+  declare private quality: string | undefined;
   /** The video on screen, once the player knows its size and length. */
   declare private played: (Played & { url: string }) | undefined;
 
@@ -365,6 +377,8 @@ export class BloomViewer extends LitElement {
     this.query = EVERYTHING;
     this.fullscreen = false;
     this.played = undefined;
+    this.streams = undefined;
+    this.quality = undefined;
     this.addEventListener("keydown", (event) => this.#keydown(event));
   }
 
@@ -384,6 +398,7 @@ export class BloomViewer extends LitElement {
     if (this.item?.kind !== "video") this.#continue = false;
     const player = this.#video ?? undefined;
     if (player !== this.player) this.player = player;
+    this.#attach(player);
     // A step glides; a changed total (a filter, files found) jumps, so it never chases a moving end.
     if (changed.has("position") || changed.has("total")) this.#follow(!changed.has("position"));
     if (changed.has("played") || changed.has("item") || changed.has("media")) {
@@ -428,6 +443,9 @@ export class BloomViewer extends LitElement {
     this.#resize.disconnect();
     clearTimeout(this.#timer);
     this.#glider.stop();
+    this.#mse?.player?.stop();
+    this.#mse?.off();
+    this.#mse = undefined;
     super.disconnectedCallback();
   }
 
@@ -435,9 +453,56 @@ export class BloomViewer extends LitElement {
     if (changed.has("item") || changed.has("media")) this.#load();
   }
 
+  /** Names what is shown: an address, or for a converted video its stream. */
   get #url(): string | undefined {
     const { item, media } = this;
-    return item && item.kind !== "audio" && media && "url" in media ? media.url : undefined;
+    if (!item || item.kind === "audio" || !media) return undefined;
+    if ("stream" in media) return `stream:${media.stream.playId}:${media.stream.streamId}`;
+    return "url" in media ? media.url : undefined;
+  }
+
+  /** What feeds the `<video>` of a converted video, and what listens to its play's state. */
+  #mse: { key: string; player: MsePlayer | undefined; off: () => void } | undefined;
+
+  /**
+   * Gives a converted video's `<video>` its Media Source player, and takes it away again when
+   * another file is shown. A webview that can't play it ends in the error state (FR-16).
+   */
+  #attach(video: HTMLVideoElement | undefined) {
+    const { media } = this;
+    const key = media && "stream" in media ? this.#url : undefined;
+    if (this.#mse?.key === key) return;
+    this.#mse?.player?.stop();
+    this.#mse?.off();
+    this.#mse = undefined;
+    this.quality = undefined;
+    if (key === undefined || !media || !("stream" in media)) return;
+    const { stream } = media;
+    const { streams } = this;
+    if (!video || !streams) {
+      // The `<video>` is only there once it has rendered: try again with the next update.
+      if (!video) return;
+      this.#failed();
+      return;
+    }
+    const player = new MsePlayer(video, stream, streams, webviewPlatform(), (reason) => {
+      console.error(reason);
+      this.#failed();
+    });
+    let last: PlayState | undefined;
+    const off = streams.states((state) => {
+      if (state.playId !== stream.playId) return;
+      if (state.state === "failed") {
+        this.#failed();
+        return;
+      }
+      // A transcode that stepped down ended its stream on purpose: ask again from where it is.
+      if (steppedDown(last, state)) player.resume();
+      last = state;
+      this.quality = state.quality;
+    });
+    this.#mse = { key, player, off };
+    player.start();
   }
 
   /** The new image replaces the old one only once it has arrived, so stepping doesn't flash. */
@@ -634,11 +699,11 @@ export class BloomViewer extends LitElement {
     togglePlay(video);
   }
 
-  #player(url: string, name: string) {
+  #player(url: string, name: string, direct: boolean) {
     // Not keyed by the address: the same element takes the next video, so a picture-in-picture
     // window keeps playing across the step (#96).
     return html`<video
-        src=${url}
+        src=${ifDefined(direct ? url : undefined)}
         aria-label=${name}
         playsinline
         preload="auto"
@@ -700,7 +765,9 @@ export class BloomViewer extends LitElement {
       return html`<div class="message">Couldn't ${what} ${item.name}.</div>`;
     }
     const url = this.#url;
-    if (item.kind === "video") return url ? this.#player(url, item.name) : nothing;
+    if (item.kind === "video") {
+      return url ? this.#player(url, item.name, !(media && "stream" in media)) : nothing;
+    }
     if (item.kind === "audio") {
       return html`<div class="message">Bloom can't play ${item.name} yet.</div>`;
     }
@@ -712,6 +779,7 @@ export class BloomViewer extends LitElement {
     if (this.item?.kind !== "video" || !this.#url) return nothing;
     return html`<bloom-controls
       .video=${this.player}
+      .quality=${this.quality}
       .loop=${this.loop}
       .speed=${this.speed}
       .full=${this.fullscreen}

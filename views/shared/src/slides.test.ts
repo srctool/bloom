@@ -131,16 +131,15 @@ test("FR-16 a video the webview plays directly is shown from the address bloom.p
   assert.deepEqual(urls.get("i"), { error: "The fake sidecar doesn't serve bloom.media." });
 });
 
-test("FR-16 a video that needs repacking or converting says so until the stream exists", async () => {
-  for (const [plan, words] of [
-    ["remux", "repacking"],
-    ["transcode", "converting"],
-  ] as const) {
+test("FR-16 a video that needs repacking or converting is shown from its stream", async () => {
+  for (const plan of ["remux", "transcode"] as const) {
     const sidecar = fakeSidecar({
       "bloom.play": () => ({
         playId: "p1",
         plan,
+        streamId: "s1",
         mime: "video/mp4",
+        durationMs: 5000,
         tracks: { audio: [], subtitles: [] },
       }),
     });
@@ -154,9 +153,48 @@ test("FR-16 a video that needs repacking or converting says so until the stream 
       () => ({ mime: [], mse: [] }),
     );
     await urls.want([item("v", "video")]);
-    const held = urls.get("v");
-    assert.ok(held && "error" in held && held.error.includes(words), plan);
+    assert.deepEqual(urls.get("v"), {
+      stream: { playId: "p1", streamId: "s1", mime: "video/mp4", durationMs: 5000 },
+    });
   }
+});
+
+test("FR-16 a converted stream is read once: stepping away or closing stops its play", async () => {
+  const stopped: unknown[] = [];
+  let n = 0;
+  const sidecar = fakeSidecar({
+    "bloom.play": () => ({
+      playId: `p${++n}`,
+      plan: "remux",
+      streamId: `s${n}`,
+      mime: "video/mp4",
+      tracks: { audio: [], subtitles: [] },
+    }),
+    "bloom.play.stop": (params) => {
+      stopped.push(params);
+      return {};
+    },
+  });
+  const urls = new MediaUrls(
+    sidecar,
+    () => {},
+    () => {},
+    undefined,
+    undefined,
+    0,
+    () => ({ mime: [], mse: [] }),
+  );
+  // The neighbour was asked for too, but isn't the shown one: its FFmpeg stops again.
+  await urls.want([item("a", "video"), item("b", "video")]);
+  assert.ok(urls.get("a") && "stream" in (urls.get("a") ?? {}));
+  assert.equal(urls.get("b"), undefined);
+  assert.deepEqual(stopped, [{ playId: "p2" }]);
+  // Stepping to b lets go of a's play and starts b's.
+  await urls.want([item("b", "video"), item("a", "video")]);
+  assert.equal(urls.get("a"), undefined);
+  assert.deepEqual(stopped, [{ playId: "p2" }, { playId: "p1" }, { playId: "p4" }]);
+  urls.release();
+  assert.deepEqual(stopped.at(-1), { playId: "p3" });
 });
 
 test("FR-16 a video nothing can play shows the sidecar's reason", async () => {

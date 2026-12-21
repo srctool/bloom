@@ -189,6 +189,7 @@ export class Carousel {
     const position = this.#position;
     this.#position = undefined;
     this.#item = undefined;
+    this.#urls.release();
     this.#changed();
     return position;
   }

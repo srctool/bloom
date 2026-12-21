@@ -21,6 +21,7 @@ import {
   type Handoff,
   hostImages,
   hostSidecar,
+  hostStreams,
   INFO_WIDTH,
   ItemInfo,
   isInfoShortcut,
@@ -171,6 +172,8 @@ croft.ready.then(async ({ theme }) => {
     infoPanel.empty = id === undefined;
     info.show(id).catch(report);
   };
+  // Converted videos (remux, transcode) arrive as streams and play through Media Source Extensions.
+  viewer.streams = hostStreams(croft, sidecar);
   viewer.addEventListener("bloom-played", (event) => {
     infoPanel.played = (event as CustomEvent<Played | undefined>).detail;
   });
