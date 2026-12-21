@@ -1,0 +1,46 @@
+{
+  "streams": [
+    {
+      "index": 0,
+      "codec_name": "vp9",
+      "codec_long_name": "vp9",
+      "profile": "Profile 0",
+      "codec_type": "video",
+      "width": 1280,
+      "height": 720,
+      "coded_width": 1280,
+      "coded_height": 720,
+      "pix_fmt": "yuv420p",
+      "level": -99,
+      "r_frame_rate": "24/1",
+      "avg_frame_rate": "24/1",
+      "disposition": {
+        "default": 1,
+        "attached_pic": 0
+      }
+    },
+    {
+      "index": 1,
+      "codec_name": "opus",
+      "codec_long_name": "opus",
+      "codec_type": "audio",
+      "sample_fmt": "fltp",
+      "sample_rate": "48000",
+      "channels": 2,
+      "disposition": {
+        "default": 1,
+        "attached_pic": 0
+      },
+      "tags": {
+        "language": "eng"
+      }
+    }
+  ],
+  "format": {
+    "filename": "fixture",
+    "nb_streams": 2,
+    "format_name": "matroska,webm",
+    "duration": "44.000000",
+    "size": "1048576"
+  }
+}

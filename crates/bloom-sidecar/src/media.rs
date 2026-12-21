@@ -49,6 +49,68 @@ pub struct MediaResult {
     url: String,
 }
 
+impl MediaResult {
+    pub fn into_url(self) -> String {
+        self.url
+    }
+}
+
+/// `bloom.image`: a picture the webview can't show (HEIC, RAW, TIFF, PSD, JPEG XL, EXR, HDR,
+/// TGA), decoded by Bloom into a WebP the `<img>` takes (FR-20).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct ImageParams {
+    pub id: String,
+    /// The longer side wanted, at most [`PREVIEW_EDGE`].
+    pub max_size: Option<u32>,
+    /// The page of a multi-page TIFF; 0 or none is the first.
+    pub page: Option<u32>,
+}
+
+#[derive(Serialize)]
+pub struct ImageResult {
+    url: String,
+    /// How many pages the file has: 1 for everything but a multi-page TIFF.
+    pages: u32,
+}
+
+/// Decodes `item` for `params`; the work is CPU-bound, so it isn't on the request thread.
+pub async fn image(item: Item, params: ImageParams) -> Result<ImageResult, RpcError> {
+    if item.kind != MediaKind::Image {
+        return Err(error(
+            ErrorCode::InvalidParams,
+            "Only a picture is decoded.",
+        ));
+    }
+    let edge = params
+        .max_size
+        .unwrap_or(PREVIEW_EDGE)
+        .clamp(16, PREVIEW_EDGE);
+    let page = params.page.unwrap_or(0);
+    let path: PathBuf = item.path;
+    tokio::task::spawn_blocking(move || {
+        let pages = bloom_core::decode::pages(&path);
+        if page >= pages {
+            return Err(error(
+                ErrorCode::InvalidParams,
+                format!("The file has {pages} page(s), not a page {page}."),
+            ));
+        }
+        let webp = thumbs::scaled_page(&path, edge, page).map_err(|failed| {
+            error(
+                ErrorCode::NotAvailable,
+                format!("Bloom can't show this image: {failed}."),
+            )
+        })?;
+        Ok(ImageResult {
+            url: format!("data:image/webp;base64,{}", STANDARD.encode(webp)),
+            pages,
+        })
+    })
+    .await
+    .map_err(|failed| error(ErrorCode::InternalError, failed.to_string()))?
+}
+
 pub async fn active_project(ctx: &Context) -> Result<String, RpcError> {
     let active: Value = ctx.client.call("projects.active", &json!({})).await?;
     let project = active["project"]["id"]

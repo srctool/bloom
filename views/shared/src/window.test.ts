@@ -189,3 +189,38 @@ test("#76 a thumbnail of another size never stands in: the tile waits for the sh
   await grid.show([], [], 2);
   assert.equal(grid.thumb("a"), "data:small");
 });
+
+test("FR-4 a video waits for the view's own frame before the sidecar is asked for one", async () => {
+  const requests: string[][] = [];
+  const sidecar = fakeSidecar({
+    "bloom.items": () => ({
+      items: [
+        { id: "v1", section: "", name: "a.mkv", kind: "video", size: 1 },
+        { id: "v2", section: "", name: "b.mkv", kind: "video", size: 1 },
+        { id: "p1", section: "", name: "c.png", kind: "image", size: 1 },
+      ],
+    }),
+  });
+  const thumbs: ThumbLoader = {
+    async load(_indexId, ids) {
+      requests.push(ids);
+      return { async cancel() {} };
+    },
+  };
+  // The view could not grab a frame from v2 only.
+  const failed = new Set<string>();
+  const grid = new GridWindow(
+    sidecar,
+    thumbs,
+    () => {},
+    new ThumbCache(),
+    undefined,
+    (item) => item.kind === "video" && !failed.has(item.id),
+  );
+  grid.open("1");
+  await grid.show([0, 1, 2], [], 2);
+  assert.deepEqual(requests.at(-1), ["p1"], "images go straight to the sidecar");
+  failed.add("v2");
+  await grid.show([0, 1, 2], [], 2);
+  assert.deepEqual(requests.at(-1), ["v2", "p1"], "a failed grab is asked from FFmpeg");
+});

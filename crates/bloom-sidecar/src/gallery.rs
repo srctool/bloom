@@ -255,7 +255,7 @@ fn query(filter: Option<&str>, name: Option<&str>) -> Result<Query, RpcError> {
     Ok(Query::new(kind, name.unwrap_or_default()))
 }
 
-async fn publish(ctx: &Context, topic: &str, payload: Value) {
+pub(crate) async fn publish(ctx: &Context, topic: &str, payload: Value) {
     let event = json!({ "topic": topic, "payload": payload });
     // Events are advisory: a host that refuses one doesn't stop anything.
     let _: Result<Value, RpcError> = ctx.client.call("events.publish", &event).await;

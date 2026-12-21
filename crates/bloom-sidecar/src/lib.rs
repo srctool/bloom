@@ -9,11 +9,17 @@
 //! also commands declared in `sprout.toml` (the system action runs `bloom.open`), which arrive as
 //! `commands.execute`.
 
+mod download;
+mod ffmpeg;
 mod gallery;
 mod info;
 mod media;
+mod play;
+mod process;
 mod project;
+mod remux;
 mod thumbs;
+mod transcode;
 
 pub use thumbs::project_folder;
 mod watch;
@@ -29,9 +35,13 @@ use serde_json::Value;
 use srctool_sprout::{Context, Sprout};
 
 use bloom_core::index::ItemId;
+use bloom_core::walk::MediaKind;
+use ffmpeg::Ffmpeg;
 use gallery::Gallery;
 use info::InfoParams;
-use media::MediaParams;
+use media::{ImageParams, MediaParams};
+use play::{PlayParams, Player, SeekParams, StopParams, SubtitlesParams, TracksParams};
+use process::Processes;
 use thumbs::{CancelParams, Thumbs, ThumbsParams};
 
 /// The methods the sidecar serves, each also declared under `[[contributes.commands]]`.
@@ -42,7 +52,16 @@ pub const COMMANDS: &[&str] = &[
     "bloom.thumbs",
     "bloom.thumbs.cancel",
     "bloom.media",
+    "bloom.image",
     "bloom.info",
+    "bloom.play",
+    "bloom.play.seek",
+    "bloom.play.tracks",
+    "bloom.subtitles",
+    "bloom.play.stop",
+    "bloom.ffmpeg.status",
+    "bloom.ffmpeg.get",
+    "bloom.ffmpeg.remove",
 ];
 
 /// What the sidecar is started with.
@@ -56,13 +75,23 @@ pub struct Config {
 /// The sidecar with every method Bloom serves. A function, not `main`, so tests can serve it
 /// over an in-memory pipe.
 pub fn sprout(config: Config) -> Sprout {
+    sprout_with(config, None)
+}
+
+/// [`sprout`] with another list of builds for Get FFmpeg than `bloom_core::ffmpeg::PINS`: for
+/// tests, which give it a build served by their fake host.
+pub fn sprout_with(config: Config, pins: Option<&'static [bloom_core::ffmpeg::Pin]>) -> Sprout {
     let fixed = config.project.is_some();
     let state = Arc::new(State {
         fixed,
         gallery: Gallery::new(config),
         thumbs: Thumbs::default(),
+        player: Player::default(),
+        processes: Processes::default(),
+        ffmpeg: Ffmpeg::new(pins),
     });
     let (changed, rescan) = (state.clone(), state.clone());
+    let (output, exit, hidden) = (state.clone(), state.clone(), state.clone());
     let mut sprout = Sprout::new();
     for &method in COMMANDS {
         let state = state.clone();
@@ -78,6 +107,20 @@ pub fn sprout(config: Config) -> Sprout {
             let state = changed.clone();
             async move { state.gallery.changed(&params) }
         })
+        // What a program the sidecar started prints and how it ends (`ffprobe`, FFmpeg).
+        .notification("process.output", move |_, params: Value| {
+            let state = output.clone();
+            async move { state.processes.output(&params) }
+        })
+        .notification("process.exit", move |_, params: Value| {
+            let state = exit.clone();
+            async move { state.processes.exit(&params) }
+        })
+        // The window is hidden: nothing is watching a play, so no FFmpeg keeps running for it.
+        .notification("lifecycle.hidden", move |ctx, _: Value| {
+            let state = hidden.clone();
+            async move { state.player.stop_all(&ctx, &state.processes).await }
+        })
         // The host lost track: anything may be different.
         .notification("fs.rescan", move |_, _: Value| {
             let state = rescan.clone();
@@ -89,6 +132,9 @@ struct State {
     fixed: bool,
     gallery: Gallery,
     thumbs: Thumbs,
+    player: Player,
+    processes: Processes,
+    ffmpeg: Arc<Ffmpeg>,
 }
 
 async fn execute(
@@ -124,7 +170,12 @@ async fn call(
         "bloom.thumbs" => {
             let params: ThumbsParams = read(args)?;
             let paths = |ids: &[_]| state.gallery.paths(&params.index_id, ids);
-            reply(state.thumbs.request(&ctx, &params, paths).await?)
+            reply(
+                state
+                    .thumbs
+                    .request(&ctx, &state.processes, &params, paths)
+                    .await?,
+            )
         }
         "bloom.thumbs.cancel" => {
             let params: CancelParams = read(args)?;
@@ -145,10 +196,85 @@ async fn call(
                 None => reply(media::inline(item).await?),
             }
         }
+        "bloom.image" => {
+            let params: ImageParams = read(args)?;
+            let item = state.gallery.item(&ItemId::from(params.id.clone()))?;
+            reply(media::image(item, params).await?)
+        }
         "bloom.info" => {
             let params: InfoParams = read(args)?;
             let item = state.gallery.item(&ItemId::from(params.id))?;
-            reply(info::read(item).await?)
+            reply(info::read(&ctx, &state.processes, item).await?)
+        }
+        "bloom.play" => {
+            let params: PlayParams = read(args)?;
+            let id = ItemId::from(params.id.clone());
+            let item = state.gallery.item(&id)?;
+            if item.kind == MediaKind::Image {
+                return Err(RpcError::with_message(
+                    ErrorCode::InvalidParams,
+                    "A picture isn't played.",
+                ));
+            }
+            let path = state.gallery.in_project(&id)?;
+            reply(
+                state
+                    .player
+                    .play(&state.processes, &ctx, item, path, params)
+                    .await?,
+            )
+        }
+        "bloom.play.seek" => reply(
+            state
+                .player
+                .seek(&state.processes, &ctx, read::<SeekParams>(args)?)
+                .await?,
+        ),
+        "bloom.play.tracks" => reply(
+            state
+                .player
+                .tracks(&state.processes, &ctx, read::<TracksParams>(args)?)
+                .await?,
+        ),
+        "bloom.subtitles" => {
+            let params: SubtitlesParams = read(args)?;
+            let item = state.gallery.item(&ItemId::from(params.id.clone()))?;
+            if item.kind != MediaKind::Video {
+                return Err(RpcError::with_message(
+                    ErrorCode::InvalidParams,
+                    "Only a video has subtitles.",
+                ));
+            }
+            reply(
+                state
+                    .player
+                    .subtitles(&state.processes, &ctx, item, params)
+                    .await?,
+            )
+        }
+        "bloom.play.stop" => {
+            state
+                .player
+                .stop(&state.processes, &ctx, read::<StopParams>(args)?)
+                .await?;
+            reply(serde_json::Map::new())
+        }
+        "bloom.ffmpeg.status" => {
+            read::<ffmpeg::Empty>(args)?;
+            reply(state.ffmpeg.status(&ctx, &state.processes).await?)
+        }
+        "bloom.ffmpeg.get" => {
+            read::<ffmpeg::Empty>(args)?;
+            let job = state.ffmpeg.get(&ctx, &state.processes).await?;
+            reply(serde_json::json!({ "jobId": job }))
+        }
+        "bloom.ffmpeg.remove" => {
+            read::<ffmpeg::Empty>(args)?;
+            state
+                .ffmpeg
+                .remove(&ctx, &state.processes, &state.player)
+                .await?;
+            reply(serde_json::Map::new())
         }
         other => Err(RpcError::with_message(
             ErrorCode::MethodNotFound,

@@ -10,6 +10,7 @@ import {
   cannotShow,
   clock,
   keptByControl,
+  plays,
   SPEEDS,
   scrubFraction,
   scrubTime,
@@ -146,4 +147,11 @@ test("FR-9 a press on the picture or the empty stage still pans, and only with t
   assert.equal(startsPan(0, ["div"]), true);
   assert.equal(startsPan(2, ["img", "div"]), false);
   assert.equal(startsPan(0, ["video", "div"]), false, "the video itself plays and pauses on click");
+});
+
+test("FR-18 a video and an audio file play; a picture doesn't", () => {
+  assert.equal(plays("video"), true);
+  assert.equal(plays("audio"), true);
+  assert.equal(plays("image"), false);
+  assert.equal(plays(undefined), false);
 });
