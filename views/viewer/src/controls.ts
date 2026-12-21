@@ -7,13 +7,18 @@
  * nothing is split between two places; this element drives the `<video>` it is given.
  */
 import {
+  audioOf,
   canFloat,
   chipFor,
   clock,
   scrubFraction,
   scrubTime,
   speeds,
+  subtitleOf,
+  type TrackChoice,
+  type Tracks,
   togglePlay,
+  trackLabel,
   volumeLevel,
 } from "@srctool/bloom-shared";
 import { css, html, LitElement, nothing, svg } from "lit";
@@ -36,6 +41,9 @@ const LOOP = icon(svg`<path d="M3 7V6a2 2 0 0 1 2-2h7l-1.5-1.5M13 9v1a2 2 0 0 1-
 const FLOAT = icon(
   svg`<rect x="2" y="3" width="12" height="9" rx="1.5" /><rect x="8" y="7.5" width="5" height="3.5" rx="0.8" fill="currentColor" />`,
 );
+const TRACKS = icon(
+  svg`<rect x="2" y="3.5" width="12" height="9" rx="1.5" /><path d="M4.5 8h2M8 8h3.5M4.5 10.5h4M10 10.5h1.5" />`,
+);
 const FULL = icon(svg`<path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10" />`);
 
 export class BloomControls extends LitElement {
@@ -46,6 +54,10 @@ export class BloomControls extends LitElement {
     full: { type: Boolean },
     /** The quality of a transcode (B8); a remux or a direct play has none, so no chip. */
     quality: {},
+    /** The audio tracks and subtitles of the file; the menu is there when there is a choice (B8). */
+    tracks: { attribute: false },
+    choice: { attribute: false },
+    menu: { state: true },
   };
 
   static override styles = css`
@@ -113,6 +125,45 @@ export class BloomControls extends LitElement {
     input[type="range"] {
       accent-color: var(--camo-color-primary, AccentColor);
     }
+    .menu {
+      position: absolute;
+      right: 8px;
+      bottom: calc(100% + 6px);
+      z-index: 4;
+      min-width: 200px;
+      max-width: 320px;
+      max-height: 50vh;
+      overflow: auto;
+      padding: 6px;
+      border-radius: var(--camo-shape-medium, 8px);
+      background: var(--camo-color-surface-container-high, Canvas);
+      color: var(--camo-color-on-surface, CanvasText);
+      box-shadow: 0 2px 12px rgb(0 0 0 / 0.35);
+    }
+    .menu h2 {
+      margin: 6px 8px 2px;
+      font-size: var(--camo-type-label-small-size, 11px);
+      font-weight: 600;
+      color: var(--camo-color-on-surface-variant, GrayText);
+    }
+    .menu button {
+      display: flex;
+      justify-content: flex-start;
+      gap: 8px;
+      width: 100%;
+      padding: 0 8px;
+      text-align: left;
+    }
+    .menu button::before {
+      content: "";
+      width: 1em;
+    }
+    .menu button[aria-checked="true"]::before {
+      content: "✓";
+    }
+    :host {
+      position: relative;
+    }
     .scrub {
       flex: 1;
       min-width: 60px;
@@ -127,6 +178,9 @@ export class BloomControls extends LitElement {
   declare speed: number;
   declare full: boolean;
   declare quality: string | undefined;
+  declare tracks: Tracks | undefined;
+  declare choice: TrackChoice | undefined;
+  declare private menu: boolean;
   #bound: HTMLVideoElement | undefined;
   readonly #refresh = () => this.requestUpdate();
 
@@ -135,6 +189,7 @@ export class BloomControls extends LitElement {
     this.loop = false;
     this.speed = 1;
     this.full = false;
+    this.menu = false;
   }
 
   override willUpdate() {
@@ -162,6 +217,67 @@ export class BloomControls extends LitElement {
     (open ? document.exitPictureInPicture() : video.requestPictureInPicture()).catch(() => {
       this.#emit("bloom-notice", "Picture in picture isn't available here.");
     });
+  }
+
+  /** Choosing closes the menu; the viewer applies it (FR-19). */
+  #pick(choice: TrackChoice) {
+    this.menu = false;
+    this.#emit("bloom-tracks", choice);
+  }
+
+  /** The Tracks menu over the bar (B8): audio track and subtitles, only where there is a choice. */
+  #tracks() {
+    const tracks = this.tracks;
+    if (!tracks || (tracks.audio.length < 2 && tracks.subtitles.length === 0)) return nothing;
+    const choice = this.choice ?? {};
+    const audio = audioOf(tracks, choice);
+    const subtitle = subtitleOf(tracks, choice);
+    const item = (label: string, checked: boolean, pick: () => void) =>
+      html`<button role="menuitemradio" aria-checked=${String(checked)} @click=${pick}>${label}</button>`;
+    return html`<button
+        aria-label="Tracks"
+        aria-haspopup="menu"
+        aria-expanded=${String(this.menu)}
+        aria-keyshortcuts="A S"
+        title="Audio track and subtitles (A, S)"
+        @click=${() => {
+          this.menu = !this.menu;
+        }}
+      >
+        ${TRACKS}
+      </button>
+      ${
+        this.menu
+          ? html`<div class="menu" role="menu" aria-label="Tracks" @keydown=${(
+              event: KeyboardEvent,
+            ) => {
+              if (event.key === "Escape") {
+                event.stopPropagation();
+                this.menu = false;
+              }
+            }}>
+              ${
+                tracks.audio.length > 1
+                  ? html`<h2>Audio</h2>${tracks.audio.map((track, at) =>
+                      item(trackLabel(track, at), track.id === audio, () =>
+                        this.#pick({ audio: track.id }),
+                      ),
+                    )}`
+                  : nothing
+              }
+              ${
+                tracks.subtitles.length > 0
+                  ? html`<h2>Subtitles</h2>${item("Off", subtitle === undefined, () => this.#pick({ subtitle: null }))}${tracks.subtitles.map(
+                      (track, at) =>
+                        item(trackLabel(track, at), track.id === subtitle?.id, () =>
+                          this.#pick({ subtitle: track.id }),
+                        ),
+                    )}`
+                  : nothing
+              }
+            </div>`
+          : nothing
+      }`;
   }
 
   #chip() {
@@ -200,6 +316,7 @@ export class BloomControls extends LitElement {
       />
       <span class="time">${clock(video.duration)}</span>
       ${this.#chip()}
+      ${this.#tracks()}
       <button
         aria-label=${level === "muted" ? "Unmute" : "Mute"}
         title=${level === "muted" ? "Unmute" : "Mute"}

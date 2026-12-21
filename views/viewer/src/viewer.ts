@@ -8,8 +8,12 @@
  */
 import {
   advanceAfterEnd,
+  audioOf,
+  type Change,
+  type Cue,
   cannotShow,
   centreFor,
+  cuesAt,
   EVERYTHING,
   type FfmpegGet,
   type FilterEvent,
@@ -20,16 +24,23 @@ import {
   loadingLabel,
   type Media,
   MsePlayer,
+  nextId,
+  nextSubtitle,
   type Played,
   type PlayState,
   panned,
+  parseVtt,
   plays,
   type Range,
+  runs,
   SHOWS,
   type StreamHost,
   type StripEntry,
   startsPan,
   steppedDown,
+  subtitleOf,
+  type TrackChoice,
+  type Tracks,
   togglePlay,
   waitingForImage,
   webviewPlatform,
@@ -49,6 +60,12 @@ import {
   SIDEBAR,
   toolbarStyles,
 } from "@srctool/bloom-shared/toolbar";
+
+/** What the viewer asks of the carousel for tracks and subtitles. */
+export interface TracksHost {
+  choose(choice: TrackChoice): Promise<Change>;
+  subtitles(track: number): Promise<string>;
+}
 
 /** Loading longer than this shows a spinner over the last image. */
 const SLOW_MS = 300;
@@ -100,6 +117,9 @@ export class BloomViewer extends LitElement {
     streams: { attribute: false },
     ffmpeg: { attribute: false },
     quality: { state: true },
+    tracksHost: { attribute: false },
+    cues: { state: true },
+    caption: { state: true },
     player: { state: true },
     fullscreen: { type: Boolean },
   };
@@ -229,6 +249,31 @@ export class BloomViewer extends LitElement {
       width: 1px;
       height: 1px;
       opacity: 0;
+    }
+    .captions {
+      position: absolute;
+      left: 50%;
+      bottom: 64px;
+      z-index: 2;
+      width: min(80%, 900px);
+      translate: -50% 0;
+      text-align: center;
+      pointer-events: none;
+    }
+    .captions p {
+      display: block;
+      margin: 2px 0;
+      white-space: pre-line;
+    }
+    .captions span {
+      padding: 1px 8px;
+      border-radius: 4px;
+      background: rgb(0 0 0 / 0.72);
+      color: #fff;
+      font-size: clamp(14px, 2.2vw, 26px);
+      line-height: 1.5;
+      -webkit-box-decoration-break: clone;
+      box-decoration-break: clone;
     }
     bloom-controls {
       position: absolute;
@@ -393,6 +438,11 @@ export class BloomViewer extends LitElement {
   declare streams: StreamHost | undefined;
   /** Gets FFmpeg for a video that needs it (B9); without it the file's own message shows. */
   declare ffmpeg: FfmpegGet | undefined;
+  /** Applies a track choice and gets subtitles as text (FR-19); without it there is no menu. */
+  declare tracksHost: TracksHost | undefined;
+  /** The cues of the chosen text subtitle, and what is on screen now. */
+  declare private cues: Cue[];
+  declare private caption: string[];
   /** The quality the converted video is at, for the control bar's chip. */
   declare private quality: string | undefined;
   /** The video on screen, once the player knows its size and length. */
@@ -442,6 +492,9 @@ export class BloomViewer extends LitElement {
     this.streams = undefined;
     this.ffmpeg = undefined;
     this.quality = undefined;
+    this.tracksHost = undefined;
+    this.cues = [];
+    this.caption = [];
     this.addEventListener("keydown", (event) => this.#keydown(event));
   }
 
@@ -462,6 +515,7 @@ export class BloomViewer extends LitElement {
     const player = this.#video ?? undefined;
     if (player !== this.player) this.player = player;
     this.#attach(player);
+    if (changed.has("media") || changed.has("tracksHost")) this.#loadCaptions();
     if (changed.has("media") && this.media && "needsFfmpeg" in this.media) {
       this.ffmpeg?.need().catch(() => {});
     }
@@ -472,6 +526,88 @@ export class BloomViewer extends LitElement {
       const played = this.played && this.played.url === this.#url ? this.played : undefined;
       this.#emit("bloom-played", played);
     }
+  }
+
+  /** The tracks and choice of the video on screen (FR-19). */
+  get #tracks(): { tracks: Tracks; choice: TrackChoice } | undefined {
+    const { media } = this;
+    if (!media || "error" in media) return undefined;
+    const tracks = "stream" in media ? media.stream.tracks : media.tracks;
+    return tracks ? { tracks, choice: media.choice ?? {} } : undefined;
+  }
+
+  /** The text track last fetched for the shown video: `item:track`. */
+  #captionsFor: string | undefined;
+
+  /** Fetches the chosen text subtitle; a picture one is already in the video, none is no captions. */
+  #loadCaptions() {
+    const shown = this.#tracks;
+    const track = shown && subtitleOf(shown.tracks, shown.choice);
+    const key =
+      track && !track.image && this.item
+        ? `${this.item.section ?? ""}/${this.item.name}:${track.id}`
+        : undefined;
+    if (key === this.#captionsFor) return;
+    this.#captionsFor = key;
+    this.cues = [];
+    this.caption = [];
+    if (!key || !track || !this.tracksHost) return;
+    this.tracksHost
+      .subtitles(track.id)
+      .then((vtt) => {
+        if (key !== this.#captionsFor) return;
+        this.cues = parseVtt(vtt);
+        this.#tick();
+      })
+      .catch((error) => {
+        if (key !== this.#captionsFor) return;
+        this.notice = "The subtitles can't be read.";
+        console.error(error);
+      });
+  }
+
+  /** What is on screen at the video's time. */
+  #tick = () => {
+    const at = this.player?.currentTime ?? 0;
+    const now = cuesAt(this.cues, at);
+    if (now.join("\n") !== this.caption.join("\n")) this.caption = now;
+  };
+
+  /** Where the video was when its play was asked for again, to go back to once it has loaded. */
+  #restoreAt: number | undefined;
+
+  /** The menu or the A and S keys chose tracks (B8). */
+  async #choose(choice: TrackChoice) {
+    const host = this.tracksHost;
+    if (!host) return;
+    const at = this.player?.currentTime ?? 0;
+    try {
+      const change = await host.choose(choice);
+      if (change === "restream") this.#mse?.player?.resume();
+      else if (change === "replay") this.#restoreAt = at;
+    } catch (error) {
+      console.error(error);
+      this.notice = "That track can't be played.";
+    }
+  }
+
+  /** `A`: the next audio track; `S`: the next subtitles, then off. */
+  #cycle(kind: "audio" | "subtitle") {
+    const shown = this.#tracks;
+    if (!shown) return false;
+    const { tracks, choice } = shown;
+    if (kind === "audio") {
+      const next = nextId(
+        tracks.audio.map((track) => track.id),
+        audioOf(tracks, choice),
+      );
+      if (tracks.audio.length < 2 || next === undefined) return false;
+      this.#choose({ audio: next }).catch(() => {});
+    } else {
+      if (tracks.subtitles.length === 0) return false;
+      this.#choose({ subtitle: nextSubtitle(tracks, choice.subtitle) }).catch(() => {});
+    }
+    return true;
   }
 
   /** The strip's glide: it keeps the shown item in the middle, as Finder's does (#92). */
@@ -713,7 +849,11 @@ export class BloomViewer extends LitElement {
     else if (event.key === "0") this.view = undefined;
     else if (event.key === "1") this.#zoomTo(1);
     else if (event.key.toLowerCase() === "f") this.#fullScreen();
-    else return;
+    else if (video && event.key.toLowerCase() === "a" && this.#cycle("audio")) {
+      // handled
+    } else if (video && event.key.toLowerCase() === "s" && this.#cycle("subtitle")) {
+      // handled
+    } else return;
     event.preventDefault();
   }
 
@@ -785,12 +925,19 @@ export class BloomViewer extends LitElement {
           }
           const { videoWidth: width, videoHeight: height, duration } = video;
           this.played = { url, width, height, durationMs: duration * 1000 };
+          // A new play for another track starts again where the old one was (FR-19).
+          if (this.#restoreAt !== undefined) {
+            video.currentTime = this.#restoreAt;
+            this.#restoreAt = undefined;
+          }
         }}
         @click=${(event: Event) => togglePlay(event.target as HTMLVideoElement)}
         @loadeddata=${(event: Event) => {
           this.#arrived();
           this.#resume(event.target as HTMLVideoElement);
         }}
+        @timeupdate=${this.#tick}
+        @seeked=${this.#tick}
         @ended=${() => this.#ended()}
         @canplay=${this.#arrived}
         @playing=${this.#arrived}
@@ -900,12 +1047,34 @@ export class BloomViewer extends LitElement {
     }
   }
 
+  /** The chosen text subtitle, drawn over the lower part of the picture (FR-19). */
+  #captions() {
+    if (this.caption.length === 0 || !plays(this.item?.kind)) return nothing;
+    return html`<div class="captions" aria-live="off">
+      ${this.caption.map(
+        (text) =>
+          html`<p>${runs(text).map(
+            (run) =>
+              html`<span
+                style="${run.italic ? "font-style:italic;" : ""}${run.bold ? "font-weight:700;" : ""}${run.underline ? "text-decoration:underline;" : ""}"
+                >${run.text}</span
+              >`,
+          )}</p>`,
+      )}
+    </div>`;
+  }
+
   /** The single control bar over the video's lower edge (FR-9). */
   #controls() {
     if (!plays(this.item?.kind) || !this.#url) return nothing;
     return html`<bloom-controls
       .video=${this.player}
       .quality=${this.quality}
+      .tracks=${this.#tracks?.tracks}
+      .choice=${this.#tracks?.choice}
+      @bloom-tracks=${(event: CustomEvent<TrackChoice>) => {
+        this.#choose(event.detail).catch(() => {});
+      }}
       .loop=${this.loop}
       .speed=${this.speed}
       .full=${this.fullscreen}
@@ -1008,6 +1177,7 @@ export class BloomViewer extends LitElement {
       >
         ${this.#picture()}
         ${this.slow ? html`<div class="spinner" role="progressbar" aria-label="Loading"></div>` : nothing}
+        ${this.#captions()}
         ${this.#controls()}
         <div class="side previous">
         <button

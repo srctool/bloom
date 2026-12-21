@@ -15,8 +15,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bloom_core::index::Item;
+use bloom_core::play::subtitles;
 use bloom_core::play::transcode::{self as convert, Encoder, Os, Quality, Transcode};
-use bloom_core::play::{self, Caps, Decision, Plan, Probe, Remux, VideoStream};
+use bloom_core::play::{self, Caps, Choice, Decision, Plan, Probe, Remux, VideoStream};
 use croft_protocol::{ErrorCode, RpcError};
 use serde::{Deserialize, Serialize};
 use srctool_sprout::Context;
@@ -30,19 +31,22 @@ use crate::transcode::{self, Detected};
 
 /// `ffprobe` reads a header; a file that takes longer than this is on a drive that isn't there.
 const PROBE_WITHIN: Duration = Duration::from_secs(20);
+/// A text track is read in one pass over the file, which is longer than a header.
+const SUBTITLES_WITHIN: Duration = Duration::from_secs(120);
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PlayParams {
     pub id: String,
     pub caps: CapsParams,
-    // Track and subtitle choice is M2-7's; a remux copies the file's main video and audio.
     #[serde(default)]
     at: Option<f64>,
+    /// The `id` of an audio track (FR-19); the file's default when absent.
     #[serde(default, rename = "audioTrack")]
     audio_track: Option<u32>,
+    /// The `id` of a subtitle track; only a picture one changes what FFmpeg makes (it is drawn
+    /// into the video), a text one is fetched with `bloom.subtitles`.
     #[serde(default)]
-    #[allow(dead_code)]
     subtitle: Option<u32>,
 }
 
@@ -159,6 +163,38 @@ pub struct StopParams {
     play_id: String,
 }
 
+/// `bloom.play.tracks`: another audio track, or a picture subtitle, for a play that has a stream.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TracksParams {
+    #[serde(rename = "playId")]
+    play_id: String,
+    #[serde(default, rename = "audioTrack")]
+    audio_track: Option<u32>,
+    #[serde(default)]
+    subtitle: Option<u32>,
+}
+
+/// `bloom.play.tracks` answers with no stream: FFmpeg has stopped, and the player asks for the
+/// next one with `bloom.play.seek` from where it is, which starts it with the new tracks.
+#[derive(Serialize)]
+pub struct TracksResult {
+    #[serde(rename = "streamId", skip_serializing_if = "Option::is_none")]
+    stream_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SubtitlesParams {
+    pub id: String,
+    pub track: u32,
+}
+
+#[derive(Serialize)]
+pub struct SubtitlesResult {
+    vtt: String,
+}
+
 #[derive(Serialize)]
 pub struct SeekResult {
     #[serde(rename = "streamId")]
@@ -179,13 +215,32 @@ enum Mode {
         hdr: bool,
         /// Shared with the run that watches the speed, which steps it down.
         quality: Arc<Mutex<Quality>>,
+        /// A picture subtitle (PGS, VobSub) drawn into the video (FR-19).
+        burn: Option<u32>,
     },
+}
+
+impl Mode {
+    /// The audio stream FFmpeg maps.
+    fn audio(&self) -> Option<u32> {
+        match self {
+            Self::Remux { audio, .. } | Self::Transcode { audio, .. } => *audio,
+        }
+    }
+
+    fn set_audio(&mut self, track: u32) {
+        match self {
+            Self::Remux { audio, .. } | Self::Transcode { audio, .. } => *audio = Some(track),
+        }
+    }
 }
 
 /// A play that has a stream: what is needed to start its FFmpeg again.
 struct Live {
     path: PathBuf,
     mode: Mode,
+    /// What the file has, to check the tracks a switch asks for.
+    probe: Probe,
     running: Option<Running>,
 }
 
@@ -220,6 +275,7 @@ impl Live {
                 source_height,
                 hdr,
                 quality,
+                burn,
             } => {
                 let now = *quality
                     .lock()
@@ -233,8 +289,7 @@ impl Live {
                     quality: now,
                     source_height: *source_height,
                     hdr: *hdr,
-                    // Which picture subtitle to draw is chosen with the tracks (M2-7).
-                    burn: None,
+                    burn: *burn,
                 });
                 // Only a picture is watched: sound is never too slow.
                 let watch = video.is_some().then(|| Watch {
@@ -294,14 +349,17 @@ impl Player {
         params: PlayParams,
     ) -> Result<PlayResult, RpcError> {
         let at = params.at.map(start_time).transpose()?;
-        let audio_track = params.audio_track;
+        let choice = Choice {
+            audio: params.audio_track,
+            subtitle: params.subtitle,
+        };
         let caps = Caps {
             mime: params.caps.mime,
             mse: params.caps.mse,
         };
         let (decision, probe) = match probe(processes, ctx, &item.path).await? {
             Some(probe) => {
-                let decision = play::plan(&probe, &caps).map_err(|why| {
+                let decision = play::plan_with(&probe, &caps, &choice).map_err(|why| {
                     unsupported(format!("Bloom can't play {}: {why}.", item.name))
                 })?;
                 (decision, Some(probe))
@@ -334,7 +392,11 @@ impl Player {
                         "A conversion needs the file's streams.",
                     )
                 })?;
-                let audio = audio_track.or_else(|| probe.main_audio().map(|audio| audio.index));
+                // The chosen track if the file has it, else the file's own.
+                let audio = choice
+                    .audio
+                    .filter(|track| probe.audio.iter().any(|audio| audio.index == *track))
+                    .or_else(|| probe.main_audio().map(|audio| audio.index));
                 let video = probe.main_video();
                 let mode = if decision.plan == Plan::Remux {
                     let video = video.map(|video| video.index).ok_or_else(|| {
@@ -342,11 +404,13 @@ impl Player {
                     })?;
                     Mode::Remux { video, audio }
                 } else {
-                    self.transcode_mode(processes, ctx, video, audio).await?
+                    self.transcode_mode(processes, ctx, video, audio, probe.burn(&choice))
+                        .await?
                 };
                 let live = Live {
                     path: item.path.clone(),
                     mode,
+                    probe: probe.clone(),
                     running: None,
                 };
                 let running = live.start(ctx, processes, &play_id, at).await?;
@@ -376,6 +440,7 @@ impl Player {
         ctx: &Context,
         video: Option<&VideoStream>,
         audio: Option<u32>,
+        burn: Option<u32>,
     ) -> Result<Mode, RpcError> {
         let Some(video) = video else {
             return Ok(Mode::Transcode {
@@ -385,6 +450,7 @@ impl Player {
                 source_height: None,
                 hdr: false,
                 quality: Arc::new(Mutex::new(Quality::Source)),
+                burn: None,
             });
         };
         let detected = self
@@ -405,6 +471,7 @@ impl Player {
             source_height: video.height,
             hdr: video.hdr && detected.tonemaps,
             quality: Arc::new(Mutex::new(Quality::first(video.height))),
+            burn,
         })
     }
 
@@ -434,6 +501,106 @@ impl Player {
         let stream_id = running.stream_id.clone();
         live.running = Some(running);
         Ok(SeekResult { stream_id })
+    }
+
+    /// `bloom.play.tracks`: sets the tracks FFmpeg maps and stops the running one, so the next
+    /// stream (the player's `bloom.play.seek`) has them. A track the file doesn't have, a picture
+    /// subtitle for a play that can't draw it (a remux copies, it doesn't draw) and a play that
+    /// is direct are refused: the viewer asks `bloom.play` again with the choice for those.
+    pub async fn tracks(
+        &self,
+        processes: &Processes,
+        ctx: &Context,
+        params: TracksParams,
+    ) -> Result<TracksResult, RpcError> {
+        let live = self.live(&params.play_id)?;
+        let mut live = live.lock().await;
+        let mut changed = false;
+        if let Some(track) = params.audio_track {
+            if !live.probe.audio.iter().any(|audio| audio.index == track) {
+                return Err(error(
+                    ErrorCode::InvalidParams,
+                    "The file has no such audio track.",
+                ));
+            }
+            if live.mode.audio() != Some(track) {
+                live.mode.set_audio(track);
+                changed = true;
+            }
+        }
+        if let Some(track) = params.subtitle {
+            let Some(found) = live.probe.subtitles.iter().find(|s| s.index == track) else {
+                return Err(error(
+                    ErrorCode::InvalidParams,
+                    "The file has no such subtitle track.",
+                ));
+            };
+            let image = found.image;
+            if let Mode::Transcode { burn, .. } = &mut live.mode {
+                // A picture is drawn in; a text track is the viewer's, so it ends any drawn one.
+                let wanted = image.then_some(track);
+                if *burn != wanted {
+                    *burn = wanted;
+                    changed = true;
+                }
+            } else if image {
+                return Err(unsupported(
+                    "A picture subtitle needs the video converted: ask to play it again with the subtitle.",
+                ));
+            }
+        }
+        if changed && let Some(running) = live.running.take() {
+            running.stop(ctx, processes).await;
+        }
+        Ok(TracksResult { stream_id: None })
+    }
+
+    /// `bloom.subtitles`: a text track as WebVTT, read out of the file by FFmpeg.
+    pub async fn subtitles(
+        &self,
+        processes: &Processes,
+        ctx: &Context,
+        item: Item,
+        params: SubtitlesParams,
+    ) -> Result<SubtitlesResult, RpcError> {
+        let Some(probe) = probe(processes, ctx, &item.path).await? else {
+            return Err(remux::missing());
+        };
+        let track = probe
+            .subtitles
+            .iter()
+            .find(|subtitle| subtitle.index == params.track)
+            .ok_or_else(|| {
+                error(
+                    ErrorCode::InvalidParams,
+                    "The file has no such subtitle track.",
+                )
+            })?;
+        let source = subtitles::source_of(&track.codec).ok_or_else(|| {
+            error(
+                ErrorCode::InvalidParams,
+                "This subtitle track is a picture, which is drawn into the video, not shown as text.",
+            )
+        })?;
+        let args = subtitles::extract_args(&item.path, params.track, source);
+        let output = match processes.run(ctx, "ffmpeg", &args, SUBTITLES_WITHIN).await {
+            Ok(output) => output,
+            Err(Failed::Missing) => return Err(remux::missing()),
+            Err(Failed::TooSlow) => {
+                return Err(unsupported("Reading the subtitles took too long."));
+            }
+            Err(Failed::Host(refused)) => return Err(refused),
+        };
+        if output.code != Some(0) {
+            let tail = output.stderr.lines().last().unwrap_or("no reason given");
+            return Err(unsupported(format!(
+                "FFmpeg can't read the subtitles: {tail}"
+            )));
+        }
+        let text = String::from_utf8_lossy(&output.stdout);
+        Ok(SubtitlesResult {
+            vtt: subtitles::to_vtt(source, &text),
+        })
     }
 
     /// `bloom.play.stop`.

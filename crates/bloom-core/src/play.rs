@@ -19,6 +19,7 @@ use std::path::Path;
 use serde_json::Value;
 use thiserror::Error;
 
+pub mod subtitles;
 pub mod transcode;
 
 /// What the view can play, as it reports them (`bloom.play`'s `caps`).
@@ -502,6 +503,69 @@ pub struct Decision {
 /// [`Unsupported`] when the file has nothing to play, or the viewer can't take a converted
 /// stream.
 pub fn plan(probe: &Probe, caps: &Caps) -> Result<Decision, Unsupported> {
+    plan_inside(probe, caps, true, true)
+}
+
+/// The tracks the viewer picked: stream indexes in the file, as the protocol's `audioTrack` and
+/// `subtitle` (FR-19). `None` is the file's own choice (the default audio, no subtitles).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Choice {
+    pub audio: Option<u32>,
+    pub subtitle: Option<u32>,
+}
+
+impl Probe {
+    /// The same file with `index` as the audio that plays, if it is an audio stream of it.
+    #[must_use]
+    pub fn with_audio(&self, index: u32) -> Self {
+        let mut chosen = self.clone();
+        if chosen.audio.iter().any(|audio| audio.index == index) {
+            for audio in &mut chosen.audio {
+                audio.default = audio.index == index;
+            }
+        }
+        chosen
+    }
+
+    /// The picture subtitle to draw into a conversion: the chosen track, if it is an image one.
+    #[must_use]
+    pub fn burn(&self, choice: &Choice) -> Option<u32> {
+        let wanted = choice.subtitle?;
+        self.subtitles
+            .iter()
+            .find(|subtitle| subtitle.index == wanted && subtitle.image)
+            .map(|subtitle| subtitle.index)
+    }
+}
+
+/// [`plan`] for a file with tracks chosen (FR-19): the chosen audio is the one the codecs are
+/// checked for, and a file an element plays by itself is converted when the choice can't reach
+/// it, because an element plays the file's default audio only (another audio track needs a
+/// remux, which maps it) and a picture subtitle is drawn into the video only by a transcode.
+///
+/// # Errors
+/// As [`plan`].
+pub fn plan_with(probe: &Probe, caps: &Caps, choice: &Choice) -> Result<Decision, Unsupported> {
+    let other_audio = choice.audio.is_some_and(|audio| {
+        probe.audio.iter().any(|stream| stream.index == audio)
+            && probe.main_audio().is_some_and(|main| main.index != audio)
+    });
+    let probe_for = match choice.audio {
+        Some(audio) => probe.with_audio(audio),
+        None => probe.clone(),
+    };
+    if probe.burn(choice).is_some() {
+        return plan_inside(&probe_for, caps, false, false);
+    }
+    plan_inside(&probe_for, caps, !other_audio, true)
+}
+
+fn plan_inside(
+    probe: &Probe,
+    caps: &Caps,
+    allow_direct: bool,
+    allow_remux: bool,
+) -> Result<Decision, Unsupported> {
     let video = probe.main_video();
     let audio = probe.main_audio();
     if video.is_none() && audio.is_none() {
@@ -517,7 +581,12 @@ pub fn plan(probe: &Probe, caps: &Caps) -> Result<Decision, Unsupported> {
     let ready = video.is_none_or(video_playable);
     if ready {
         let webm_only = codecs.iter().all(|codec| is_webm_codec(codec));
-        for kind in direct_kinds(&probe.container, has_video, webm_only) {
+        let kinds = if allow_direct {
+            direct_kinds(&probe.container, has_video, webm_only)
+        } else {
+            Vec::new()
+        };
+        for kind in kinds {
             if codecs.iter().all(|codec| lists(&caps.mime, &[kind], codec)) {
                 return Ok(Decision {
                     plan: Plan::Direct,
@@ -525,9 +594,10 @@ pub fn plan(probe: &Probe, caps: &Caps) -> Result<Decision, Unsupported> {
                 });
             }
         }
-        if codecs
-            .iter()
-            .all(|codec| lists(&caps.mse, mse_kinds, codec))
+        if allow_remux
+            && codecs
+                .iter()
+                .all(|codec| lists(&caps.mse, mse_kinds, codec))
         {
             return Ok(Decision {
                 plan: Plan::Remux,
