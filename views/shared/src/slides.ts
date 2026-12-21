@@ -10,6 +10,7 @@ import type { Item, MediaResult, PlayCaps, PlayResult } from "@srctool/bloom-pro
 
 import { webviewCaps } from "./caps.js";
 import { type HostImages, PENDING_MS } from "./hostimages.js";
+import type { Stream } from "./mseplayer.js";
 import type { Sidecar } from "./sidecar.js";
 
 /** Addresses kept: the shown item, its neighbours and a few just left. */
@@ -19,7 +20,7 @@ export const KEEP_URLS = 12;
  * `reduced` marks the host's 1600 px picture: right for fitting the window, but not for looking
  * closer, which asks for the original (`MediaUrls.original`).
  */
-export type Media = { url: string; reduced?: true } | { error: string };
+export type Media = { url: string; reduced?: true } | { stream: Stream } | { error: string };
 
 /** `position` and up to `radius` on each side of it, nearest first, the next before the previous. */
 export function around(position: number, total: number, radius: number): number[] {
@@ -49,6 +50,8 @@ export class MediaUrls {
   #held = new Map<string, Media>();
   /** Raised with each `want`, which makes the one before it stop. */
   #turn = 0;
+  /** The item `want` was last asked to show first. */
+  #shown: string | undefined;
 
   constructor(
     sidecar: Sidecar,
@@ -75,7 +78,7 @@ export class MediaUrls {
   /** The addresses of these files may have changed with them. */
   forget(ids: readonly string[]): void {
     for (const id of ids) {
-      this.#held.delete(id);
+      this.#drop(id);
       this.#waiting.get(id)?.();
     }
   }
@@ -91,6 +94,10 @@ export class MediaUrls {
   /** Gets the addresses of `items`, the shown one first. */
   async want(items: readonly Item[]): Promise<void> {
     const turn = ++this.#turn;
+    // A stream is read once, by the player showing it: any but the shown item's is let go.
+    const shown = items[0]?.id;
+    for (const id of [...this.#held.keys()]) if (id !== shown) this.#dropStream(id);
+    this.#shown = shown;
     this.#inRange?.(items.filter((item) => item.kind === "image").map((item) => item.id));
     for (const item of items) {
       if (turn !== this.#turn) return;
@@ -164,20 +171,57 @@ export class MediaUrls {
         this.#keep(item.id, { url: played.url });
         return;
       }
-      // The converted stream is M2-3's; until then the viewer says what is missing.
-      const how = played.plan === "remux" ? "repacking" : "converting";
-      this.#keep(item.id, { error: `This video needs ${how} to play, which Bloom can't do yet.` });
+      if (played.streamId === undefined) {
+        this.#keep(item.id, { error: "The video came without a stream to play." });
+        return;
+      }
+      const stream: Stream = {
+        playId: played.playId,
+        streamId: played.streamId,
+        mime: played.mime,
+        ...(played.durationMs === undefined ? {} : { durationMs: played.durationMs }),
+      };
+      // Only the shown video is converted for playing; for a neighbour (asked while it was shown
+      // first, then stepped away from) FFmpeg stops again, and it is asked when it is shown.
+      if (item.id !== this.#shown) {
+        this.#stop(stream);
+        return;
+      }
+      this.#keep(item.id, { stream });
     } catch (error) {
       this.#keep(item.id, { error: error instanceof Error ? error.message : String(error) });
     }
   }
 
   #keep(id: string, media: Media): void {
-    this.#held.delete(id);
+    this.#drop(id);
     this.#held.set(id, media);
     for (const oldest of this.#held.keys()) {
       if (this.#held.size <= KEEP_URLS) break;
-      this.#held.delete(oldest);
+      this.#drop(oldest);
     }
+  }
+
+  /** Lets go of everything held that is playing from a stream, as the carousel closes. */
+  release(): void {
+    for (const id of [...this.#held.keys()]) this.#dropStream(id);
+    this.#shown = undefined;
+  }
+
+  #drop(id: string): void {
+    this.#dropStream(id);
+    this.#held.delete(id);
+  }
+
+  #dropStream(id: string): void {
+    const held = this.#held.get(id);
+    if (!held || !("stream" in held)) return;
+    this.#held.delete(id);
+    this.#stop(held.stream);
+  }
+
+  /** FFmpeg for a play nobody watches any more is stopped; the sidecar may be gone already. */
+  #stop(stream: Stream): void {
+    this.#sidecar.call("bloom.play.stop", { playId: stream.playId }).catch(() => {});
   }
 }
