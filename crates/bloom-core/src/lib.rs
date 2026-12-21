@@ -19,7 +19,7 @@ pub mod video;
 pub mod walk;
 
 /// The plugin API version range this sprout is built against (`api` in `sprout.toml`).
-pub const API: &str = "^0.6";
+pub const API: &str = "^0.7";
 
 #[cfg(test)]
 mod tests {
