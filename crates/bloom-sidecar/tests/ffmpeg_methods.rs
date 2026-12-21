@@ -71,12 +71,24 @@ async fn fr17_no_ffmpeg_anywhere_is_not_found() {
     host.ffmpeg_missing = true;
     let status = status(&mut host).await;
     assert_eq!(status["found"], json!(false));
-    assert_eq!(
-        status["canGet"],
-        json!(false),
-        "no pinned build in this list"
-    );
+    // Get is offered where the shipped list has a build for this OS and CPU (not on macOS).
+    let pinned = bloom_core::ffmpeg::pin_for(
+        bloom_core::ffmpeg::PINS,
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+    )
+    .is_some();
+    assert_eq!(status["canGet"], json!(pinned));
     assert!(status.get("source").is_none());
+}
+
+#[tokio::test]
+async fn fr17_with_no_pinned_build_get_is_not_offered() {
+    let mut host = common::ready_with(Config::default(), Some(&[])).await;
+    host.ffmpeg_missing = true;
+    let status = status(&mut host).await;
+    assert_eq!(status["found"], json!(false));
+    assert_eq!(status["canGet"], json!(false));
 }
 
 #[tokio::test]
