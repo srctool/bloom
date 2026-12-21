@@ -223,6 +223,11 @@ croft.ready.then(async ({ theme }) => {
     report(error);
     viewer.notice = "Full screen isn't available here.";
   });
+  // Audio track and subtitles of the shown video (FR-19, B8).
+  viewer.tracksHost = {
+    choose: (choice) => carousel.chooseTracks(choice),
+    subtitles: (track) => carousel.subtitles(track),
+  };
   viewer.addEventListener("bloom-original", () => {
     carousel.original().catch(report);
   });

@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (C) 2026 Bloom contributors
 
+import { type BufferLike, MseController, type SourceLike } from "./mse.js";
+import { pull, type Read } from "./streampull.js";
 /**
  * The player of a converted video (FR-16): a `<video>` fed through Media Source Extensions from a
  * host stream. It joins the buffer controller, the stream puller and `bloom.play.seek`; a webview
  * that refuses any of it ends in `failed`, which the viewer shows as its error state rather than
  * a black player.
  */
-import { type BufferLike, MseController, type SourceLike } from "./mse.js";
-import { pull, type Read } from "./streampull.js";
+import type { Tracks } from "./tracks.js";
 
 /** What of a `MediaSource` the player uses. */
 export interface MediaSourceLike extends SourceLike {
@@ -39,6 +40,8 @@ export interface Stream {
   streamId: string;
   mime: string;
   durationMs?: number;
+  /** The audio tracks and subtitles the file has (FR-19). */
+  tracks?: Tracks;
 }
 
 export interface PlayerHost {

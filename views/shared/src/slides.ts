@@ -13,6 +13,7 @@ import { type HostImages, PENDING_MS } from "./hostimages.js";
 import type { Stream } from "./mseplayer.js";
 import { plays } from "./playback.js";
 import type { Sidecar } from "./sidecar.js";
+import { audioOf, type Change, changeFor, type TrackChoice, type Tracks } from "./tracks.js";
 
 /** Addresses kept: the shown item, its neighbours and a few just left. */
 export const KEEP_URLS = 12;
@@ -22,8 +23,8 @@ export const KEEP_URLS = 12;
  * closer, which asks for the original (`MediaUrls.original`).
  */
 export type Media =
-  | { url: string; reduced?: true }
-  | { stream: Stream }
+  | { url: string; reduced?: true; tracks?: Tracks; choice?: TrackChoice }
+  | { stream: Stream; choice?: TrackChoice }
   /** `needsFfmpeg`: the file plays once FFmpeg is there (Get FFmpeg, FR-17). */
   | { error: string; needsFfmpeg?: true };
 
@@ -36,6 +37,16 @@ function failure(error: unknown): Media {
   return typeof code === "string" && NEEDS_FFMPEG.includes(code)
     ? { error: error_, needsFfmpeg: true }
     : { error: error_ };
+}
+
+/** The tracks, when the file has any to choose from. */
+function withTracks(tracks: Tracks | undefined): { tracks?: Tracks } {
+  return tracks && (tracks.audio.length > 0 || tracks.subtitles.length > 0) ? { tracks } : {};
+}
+
+/** The choice, when one was made: a file nobody chose tracks for has none. */
+function withChoice(choice: TrackChoice): { choice?: TrackChoice } {
+  return Object.keys(choice).length > 0 ? { choice } : {};
 }
 
 /** `position` and up to `radius` on each side of it, nearest first, the next before the previous. */
@@ -68,6 +79,8 @@ export class MediaUrls {
   #turn = 0;
   /** The item `want` was last asked to show first. */
   #shown: string | undefined;
+  /** The audio track and subtitles picked for each video (FR-19): a handful of small objects. */
+  #choices = new Map<string, TrackChoice>();
 
   constructor(
     sidecar: Sidecar,
@@ -105,6 +118,46 @@ export class MediaUrls {
     if (!held || !("url" in held) || !held.reduced) return;
     await this.#fromSidecar(item);
     this.#changed();
+  }
+
+  /**
+   * Applies a track choice to the shown video. `restream`: FFmpeg was told and has stopped, so the
+   * player asks for its next stream from where it is. `replay`: the play couldn't take the
+   * choice, so it was asked for again with it. `none`: only what the viewer draws changes.
+   */
+  async choose(item: Item, wanted: TrackChoice): Promise<Change> {
+    const held = this.#held.get(item.id);
+    const tracks =
+      held && ("stream" in held ? held.stream.tracks : "tracks" in held ? held.tracks : undefined);
+    if (!held || !tracks) return "none";
+    const before = this.#choices.get(item.id) ?? {};
+    const next: TrackChoice = { ...before, ...wanted };
+    const streamed = "stream" in held;
+    const change = changeFor(tracks, streamed, before, next);
+    this.#choices.set(item.id, next);
+    if (change === "restream" && "stream" in held) {
+      const audioTrack = audioOf(tracks, next);
+      await this.#sidecar.call("bloom.play.tracks", {
+        playId: held.stream.playId,
+        ...(audioTrack === undefined ? {} : { audioTrack }),
+      });
+    } else if (change === "replay") {
+      this.#drop(item.id);
+      await this.#fromSidecar(item);
+    }
+    // The held media tells the menu what is chosen.
+    const now = this.#held.get(item.id);
+    if (now && !("error" in now)) this.#held.set(item.id, { ...now, choice: next });
+    this.#changed();
+    return change;
+  }
+
+  /** The text of a subtitle track as WebVTT. */
+  async subtitles(item: Item, track: number): Promise<string> {
+    const { vtt } = (await this.#sidecar.call("bloom.subtitles", { id: item.id, track })) as {
+      vtt: string;
+    };
+    return vtt;
   }
 
   /** Gets the addresses of `items`, the shown one first. */
@@ -182,9 +235,21 @@ export class MediaUrls {
   /** A video or audio file goes through `bloom.play`, which probes it: the plan says how it reaches the player. */
   async #played(item: Item, caps: PlayCaps): Promise<void> {
     try {
-      const played = (await this.#sidecar.call("bloom.play", { id: item.id, caps })) as PlayResult;
+      const choice = this.#choices.get(item.id) ?? {};
+      const audioTrack = choice.audio;
+      const subtitle = choice.subtitle ?? undefined;
+      const played = (await this.#sidecar.call("bloom.play", {
+        id: item.id,
+        caps,
+        ...(audioTrack === undefined ? {} : { audioTrack }),
+        ...(subtitle === undefined ? {} : { subtitle }),
+      })) as PlayResult;
       if (played.plan === "direct" && played.url) {
-        this.#keep(item.id, { url: played.url });
+        this.#keep(item.id, {
+          url: played.url,
+          ...withTracks(played.tracks),
+          ...withChoice(choice),
+        });
         return;
       }
       if (played.streamId === undefined) {
@@ -195,6 +260,7 @@ export class MediaUrls {
         playId: played.playId,
         streamId: played.streamId,
         mime: played.mime,
+        ...withTracks(played.tracks),
         ...(played.durationMs === undefined ? {} : { durationMs: played.durationMs }),
       };
       // Only the shown video is converted for playing; for a neighbour (asked while it was shown
@@ -203,7 +269,7 @@ export class MediaUrls {
         this.#stop(stream);
         return;
       }
-      this.#keep(item.id, { stream });
+      this.#keep(item.id, { stream, ...withChoice(choice) });
     } catch (error) {
       this.#keep(item.id, failure(error));
     }

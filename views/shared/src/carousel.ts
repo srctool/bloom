@@ -13,6 +13,7 @@ import { around, type Media, MediaUrls } from "./slides.js";
 import type { Range } from "./strip.js";
 import { ThumbCache } from "./thumbcache.js";
 import type { ThumbLoader } from "./thumbs.js";
+import type { Change, TrackChoice } from "./tracks.js";
 import { GridWindow } from "./window.js";
 
 /** Items on each side whose files are fetched ahead (NFR-4): stepping a few times quickly still lands on a sharp picture. */
@@ -185,6 +186,17 @@ export class Carousel {
   /** The shown picture is being looked at closer: swap Croft's reduced copy for the original. */
   async original(): Promise<void> {
     if (this.#item) await this.#urls.original(this.#item);
+  }
+
+  /** Applies a track choice to the shown video (FR-19); see `MediaUrls.choose`. */
+  async chooseTracks(choice: TrackChoice): Promise<Change> {
+    return this.#item ? this.#urls.choose(this.#item, choice) : "none";
+  }
+
+  /** A subtitle track of the shown video as WebVTT. */
+  async subtitles(track: number): Promise<string> {
+    if (!this.#item) throw new Error("No item is shown.");
+    return this.#urls.subtitles(this.#item, track);
   }
 
   step(by: number): Promise<void> {

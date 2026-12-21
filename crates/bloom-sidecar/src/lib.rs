@@ -40,7 +40,7 @@ use ffmpeg::Ffmpeg;
 use gallery::Gallery;
 use info::InfoParams;
 use media::MediaParams;
-use play::{PlayParams, Player, SeekParams, StopParams};
+use play::{PlayParams, Player, SeekParams, StopParams, SubtitlesParams, TracksParams};
 use process::Processes;
 use thumbs::{CancelParams, Thumbs, ThumbsParams};
 
@@ -55,6 +55,8 @@ pub const COMMANDS: &[&str] = &[
     "bloom.info",
     "bloom.play",
     "bloom.play.seek",
+    "bloom.play.tracks",
+    "bloom.subtitles",
     "bloom.play.stop",
     "bloom.ffmpeg.status",
     "bloom.ffmpeg.get",
@@ -222,6 +224,28 @@ async fn call(
                 .seek(&state.processes, &ctx, read::<SeekParams>(args)?)
                 .await?,
         ),
+        "bloom.play.tracks" => reply(
+            state
+                .player
+                .tracks(&state.processes, &ctx, read::<TracksParams>(args)?)
+                .await?,
+        ),
+        "bloom.subtitles" => {
+            let params: SubtitlesParams = read(args)?;
+            let item = state.gallery.item(&ItemId::from(params.id.clone()))?;
+            if item.kind != MediaKind::Video {
+                return Err(RpcError::with_message(
+                    ErrorCode::InvalidParams,
+                    "Only a video has subtitles.",
+                ));
+            }
+            reply(
+                state
+                    .player
+                    .subtitles(&state.processes, &ctx, item, params)
+                    .await?,
+            )
+        }
         "bloom.play.stop" => {
             state
                 .player
