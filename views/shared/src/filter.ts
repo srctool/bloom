@@ -22,13 +22,14 @@ export const SHOWS = [
   ["all", "All"],
   ["images", "Images"],
   ["videos", "Videos"],
+  ["audio", "Audio"],
 ] as const;
 
 const FILTERS: readonly string[] = ["all", "images", "videos", "audio"];
 
 export function emptyMessage({ filter, nameFilter }: FilterEvent): string {
   return filter === "all" && nameFilter === ""
-    ? "No images or videos in this folder."
+    ? "No images, videos or audio in this folder."
     : "Nothing matches the filter.";
 }
 

@@ -161,7 +161,7 @@ id = "media"
 part = "gallery"
 view = "gallery"
 access = "read"
-files = ["image/*", "video/*", "audio/*", "*.heic", "*.cr2", "*.cr3", "*.nef", "*.arw", "*.dng", "*.psd", "*.jxl", "*.exr", "*.mkv", "*.avi", "*.flac", "*.opus"]
+files = ["image/*", "video/*", "audio/*", "*.heic", "*.cr2", "*.cr3", "*.nef", "*.arw", "*.dng", "*.psd", "*.jxl", "*.exr", "*.mkv", "*.avi", "*.flac", "*.opus", "*.wma", "*.ape", "*.aiff", "*.aif", "*.wv"]
 
 [[contributes.systemActions]]
 id = "openInBloom"

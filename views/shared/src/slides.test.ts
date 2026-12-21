@@ -244,3 +244,132 @@ test("FR-17 a video the sidecar can't play without FFmpeg is marked as needing i
     assert.equal("needsFfmpeg" in held, needs, code);
   }
 });
+
+const sound = (id: string, name: string): Item => ({ ...item(id, "audio"), name });
+
+test("FR-18 an audio file goes through bloom.play and is shown from the address it gives", async () => {
+  const asked: unknown[] = [];
+  const caps = { mime: ["audio/mpeg", 'audio/mp4; codecs="flac"'], mse: [] };
+  const sidecar = fakeSidecar({
+    "bloom.play": (params) => {
+      asked.push(params);
+      return {
+        playId: "p1",
+        plan: "direct",
+        url: "u:song",
+        mime: "audio/mpeg",
+        tracks: { audio: [], subtitles: [] },
+      };
+    },
+  });
+  const urls = new MediaUrls(
+    sidecar,
+    () => {},
+    () => {},
+    undefined,
+    undefined,
+    0,
+    () => caps,
+  );
+  await urls.want([sound("song", "song.mp3")]);
+  assert.deepEqual(asked, [{ id: "song", caps }]);
+  assert.deepEqual(urls.get("song"), { url: "u:song" });
+});
+
+test("FR-18 a WMA is played from the stream its conversion writes", async () => {
+  const sidecar = fakeSidecar({
+    "bloom.play": () => ({
+      playId: "p1",
+      plan: "transcode",
+      streamId: "s1",
+      mime: 'audio/mp4; codecs="mp4a.40.2"',
+      durationMs: 183000,
+      tracks: { audio: [], subtitles: [] },
+    }),
+  });
+  const urls = new MediaUrls(
+    sidecar,
+    () => {},
+    () => {},
+    undefined,
+    undefined,
+    0,
+    () => ({ mime: [], mse: ['audio/mp4; codecs="mp4a.40.2"'] }),
+  );
+  await urls.want([sound("w", "song.wma")]);
+  assert.deepEqual(urls.get("w"), {
+    stream: {
+      playId: "p1",
+      streamId: "s1",
+      mime: 'audio/mp4; codecs="mp4a.40.2"',
+      durationMs: 183000,
+    },
+  });
+});
+
+test("NFR-4 an audio neighbour's address is ready, and a converted one's FFmpeg waits for its turn", async () => {
+  const preloaded: string[] = [];
+  const stopped: unknown[] = [];
+  const sidecar = fakeSidecar({
+    "bloom.play": (params) => {
+      const { id } = params as { id: string };
+      return id === "flac"
+        ? {
+            playId: "p1",
+            plan: "direct",
+            url: "u:flac",
+            mime: "audio/flac",
+            tracks: { audio: [], subtitles: [] },
+          }
+        : {
+            playId: "p2",
+            plan: "transcode",
+            streamId: "s2",
+            mime: "audio/mp4",
+            tracks: { audio: [], subtitles: [] },
+          };
+    },
+    "bloom.play.stop": (params) => {
+      stopped.push(params);
+      return {};
+    },
+  });
+  const urls = new MediaUrls(
+    sidecar,
+    (_id, url) => preloaded.push(url),
+    () => {},
+    undefined,
+    undefined,
+    0,
+    () => ({ mime: [], mse: [] }),
+  );
+  await urls.want([sound("flac", "a.flac"), sound("wma", "b.wma")]);
+  assert.deepEqual(urls.get("flac"), { url: "u:flac" });
+  assert.equal(urls.get("wma"), undefined);
+  assert.deepEqual(stopped, [{ playId: "p2" }]);
+  // A sound is not decoded like a picture.
+  assert.deepEqual(preloaded, []);
+});
+
+test("FR-18 audio with no FFmpeg and no way to play it is marked as needing FFmpeg", async () => {
+  const sidecar = fakeSidecar({
+    "bloom.play": () => {
+      throw Object.assign(new Error("Bloom can't play a.wma without FFmpeg."), {
+        data: { code: "bloom-video-play-unsupported" },
+      });
+    },
+  });
+  const urls = new MediaUrls(
+    sidecar,
+    () => {},
+    () => {},
+    undefined,
+    undefined,
+    0,
+    () => ({ mime: [], mse: [] }),
+  );
+  await urls.want([sound("a", "a.wma")]);
+  const held = urls.get("a");
+  assert.ok(held && "error" in held);
+  assert.equal("needsFfmpeg" in held, true);
+});

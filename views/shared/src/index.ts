@@ -131,6 +131,7 @@ export {
   cannotShow,
   clock,
   keptByControl,
+  plays,
   SPEEDS,
   scrubFraction,
   scrubTime,

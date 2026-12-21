@@ -5,6 +5,7 @@
 //! tested, benchmarked and reused without the sidecar.
 //! Design: `docs/design/02 - Architecture.md`.
 
+pub mod audio;
 pub mod cache;
 pub mod decode;
 pub mod ffmpeg;

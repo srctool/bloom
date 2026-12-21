@@ -11,6 +11,7 @@ import type { Item, MediaResult, PlayCaps, PlayResult } from "@srctool/bloom-pro
 import { webviewCaps } from "./caps.js";
 import { type HostImages, PENDING_MS } from "./hostimages.js";
 import type { Stream } from "./mseplayer.js";
+import { plays } from "./playback.js";
 import type { Sidecar } from "./sidecar.js";
 
 /** Addresses kept: the shown item, its neighbours and a few just left. */
@@ -57,7 +58,7 @@ export class MediaUrls {
   /** Croft's image cache; without it, or when it can't help, `bloom.media` answers. */
   #images: HostImages | undefined;
   #pendingMs: number;
-  /** What this webview plays, for a video's plan; none outside a page. */
+  /** What this webview plays, for a video's or audio file's plan; none outside a page. */
   #caps: () => PlayCaps | undefined;
   /** Pictures the host is still making, so they aren't asked for twice. */
   #waiting = new Map<string, () => void>();
@@ -164,7 +165,7 @@ export class MediaUrls {
   }
 
   async #fromSidecar(item: Item): Promise<void> {
-    const caps = item.kind === "video" ? this.#caps() : undefined;
+    const caps = plays(item.kind) ? this.#caps() : undefined;
     if (caps) {
       await this.#played(item, caps);
       return;
@@ -178,7 +179,7 @@ export class MediaUrls {
     }
   }
 
-  /** A video goes through `bloom.play`, which probes it: the plan says how it reaches the player. */
+  /** A video or audio file goes through `bloom.play`, which probes it: the plan says how it reaches the player. */
   async #played(item: Item, caps: PlayCaps): Promise<void> {
     try {
       const played = (await this.#sidecar.call("bloom.play", { id: item.id, caps })) as PlayResult;
@@ -187,7 +188,7 @@ export class MediaUrls {
         return;
       }
       if (played.streamId === undefined) {
-        this.#keep(item.id, { error: "The video came without a stream to play." });
+        this.#keep(item.id, { error: "The file came without a stream to play." });
         return;
       }
       const stream: Stream = {
