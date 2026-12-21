@@ -261,6 +261,25 @@
         }
       }
     },
+    "ImageParams": {
+      "type": "object",
+      "required": ["id"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "maxSize": { "type": "integer", "minimum": 16, "maximum": 2560 },
+        "page": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "ImageResult": {
+      "type": "object",
+      "required": ["url", "pages"],
+      "additionalProperties": false,
+      "properties": {
+        "url": { "type": "string", "minLength": 1 },
+        "pages": { "type": "integer", "minimum": 1 }
+      }
+    },
     "InfoParams": {
       "type": "object",
       "required": ["id"],

@@ -9,7 +9,7 @@
 //! (an image needing more than all of it is decoded on its own).
 
 use std::fs::File;
-use std::io::{self, BufReader};
+use std::io::{self, BufReader, Read, Seek, SeekFrom};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::sync::Arc;
@@ -18,11 +18,13 @@ use image::metadata::Orientation;
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits};
 
 use crate::cache::{Cache, CacheKey};
+use crate::decode::{self, DecodeError, Format};
 
 mod budget;
 mod queue;
 
-use budget::{Budget, DECODE_BUDGET, Reservation};
+pub use budget::DECODE_BUDGET;
+use budget::{Budget, Reservation};
 pub use queue::{Event, RequestId, ThumbQueue, default_workers};
 
 static DECODES: Budget = Budget::new(DECODE_BUDGET);
@@ -168,12 +170,76 @@ pub fn make(path: &Path, size: ThumbSize) -> Result<Vec<u8>, ThumbError> {
 
 /// The image at `path` as a WebP no longer than `edge` on either side, not cached.
 pub fn scaled(path: &Path, edge: u32) -> Result<Vec<u8>, ThumbError> {
+    scaled_page(path, edge, 0)
+}
+
+/// Like [`scaled`], for page `page` of a multi-page TIFF (any other file has only page 0).
+pub fn scaled_page(path: &Path, edge: u32, page: u32) -> Result<Vec<u8>, ThumbError> {
     // Decoders can panic on malformed input; one bad file mustn't take the sidecar down.
-    catch_unwind(AssertUnwindSafe(|| make_unguarded(path, edge)))
+    catch_unwind(AssertUnwindSafe(|| make_unguarded(path, edge, page)))
         .unwrap_or_else(|_| Err(ThumbError::decode("the decoder crashed")))
 }
 
-fn make_unguarded(path: &Path, edge: u32) -> Result<Vec<u8>, ThumbError> {
+/// The most bytes the decodes running at once have reserved so far (NFR-5), for tests.
+pub fn decode_peak() -> u64 {
+    DECODES.peak()
+}
+
+impl From<DecodeError> for ThumbError {
+    fn from(error: DecodeError) -> Self {
+        match error {
+            DecodeError::Io(error) => Self::from(error),
+            other => Self::decode(other),
+        }
+    }
+}
+
+/// A picture from a format `image` doesn't read (HEIC, PSD, JPEG XL, a later TIFF page): reserve
+/// what its decode needs, decode, and shrink.
+fn beyond(path: &Path, format: Format, edge: u32, page: u32) -> Result<Vec<u8>, ThumbError> {
+    let (width, height) = decode::size(path, format, page)?;
+    let needed = u64::from(width) * u64::from(height) * format.bytes_per_pixel();
+    if needed > MAX_DECODED_BYTES {
+        return Err(ThumbError::decode("the image is too large"));
+    }
+    let _reserved = DECODES.reserve(needed);
+    let decoded = decode::decode(path, format, page)?;
+    finish(decoded.image, decoded.orientation, edge)
+}
+
+/// A camera RAW file's embedded preview, decoded at a reduced scale like any JPEG.
+fn raw(path: &Path, edge: u32) -> Result<Vec<u8>, ThumbError> {
+    let preview = decode::raw_preview(path)?;
+    let mut file = File::open(path)?;
+    file.seek(SeekFrom::Start(preview.offset))?;
+    let (image, orientation, _reserved) = decode_jpeg_from(BufReader::new(file), edge)?;
+    // The camera's own record of how it was held beats the preview's, which often has none.
+    let orientation = decode::raw_orientation(path).unwrap_or(orientation);
+    finish(image, orientation, edge)
+}
+
+fn finish(image: DynamicImage, orientation: Orientation, edge: u32) -> Result<Vec<u8>, ThumbError> {
+    let mut thumb = if image.width().max(image.height()) > edge {
+        image.thumbnail(edge, edge)
+    } else {
+        image
+    };
+    // Floating-point pictures (EXR, HDR) come into range at the small size, which is cheap.
+    thumb = decode::tone_map(thumb);
+    // Rotating the small image is cheap, and the long edge doesn't change.
+    thumb.apply_orientation(orientation);
+    encode(&thumb)
+}
+
+fn make_unguarded(path: &Path, edge: u32, page: u32) -> Result<Vec<u8>, ThumbError> {
+    match decode::format(path) {
+        Some(Format::Raw) => return raw(path, edge),
+        Some(format @ (Format::Heic | Format::Psd | Format::Jxl)) => {
+            return beyond(path, format, edge, 0);
+        }
+        Some(Format::Tiff) if page > 0 => return beyond(path, Format::Tiff, edge, page),
+        _ => {}
+    }
     // The content decides the format; the extension is only the fallback (TGA has no magic).
     let reader = ImageReader::open(path)?.with_guessed_format()?;
     let _reserved;
@@ -197,20 +263,17 @@ fn make_unguarded(path: &Path, edge: u32) -> Result<Vec<u8>, ThumbError> {
         (image, orientation)
     };
 
-    let mut thumb = if image.width().max(image.height()) > edge {
-        image.thumbnail(edge, edge)
-    } else {
-        image
-    };
-    // Rotating the small image is cheap, and the long edge doesn't change.
-    thumb.apply_orientation(orientation);
-    encode(&thumb)
+    finish(image, orientation, edge)
 }
 
 type Decoded = (DynamicImage, Orientation, Reservation<'static>);
 
 fn decode_jpeg(path: &Path, edge: u32) -> Result<Decoded, ThumbError> {
-    let mut decoder = jpeg_decoder::Decoder::new(BufReader::new(File::open(path)?));
+    decode_jpeg_from(BufReader::new(File::open(path)?), edge)
+}
+
+fn decode_jpeg_from(reader: impl Read, edge: u32) -> Result<Decoded, ThumbError> {
+    let mut decoder = jpeg_decoder::Decoder::new(reader);
     decoder.read_info().map_err(ThumbError::decode)?;
     let source = decoder
         .info()
