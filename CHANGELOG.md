@@ -4,6 +4,31 @@ All notable changes to Bloom. The format follows [Keep a Changelog](https://keep
 
 ## Unreleased
 
+## 1.1.0
+
+Bloom plays and shows any format. FFmpeg is a separate program that Bloom finds on your computer or fetches for you; Bloom never bundles it.
+
+**These files are unsigned.** Croft installs an unsigned sprout after a warning and asks you to confirm it. Check your download against `SHA256SUMS` on the release. Signed releases follow when Croft can sign.
+
+### Needs
+
+- Croft 0.6 or newer (plugin API `^0.6`).
+- New permissions, so Croft asks again when you update: running `ffmpeg` and `ffprobe` and keeping a copy in Bloom's own storage, and reaching GitHub to download FFmpeg when you ask for it.
+- FFmpeg for any file the webview can't play, for subtitles and audio tracks of such files, and for video frames in the grid. Settings has Get FFmpeg, which downloads a build and checks it, and Remove FFmpeg. Without FFmpeg, files the webview can play still play and every other tile keeps its placeholder.
+
+### Added
+
+- Any video plays: Bloom plays the file directly when the webview can, repackages it into a stream when only the container is the problem, and converts it live when the codec is. Hardware encoders are used when they work, HDR is tone-mapped, and quality steps down when the computer can't keep up. Seeking and stopping work on a converted stream.
+- Audio files (FLAC, Opus, WMA, APE, AIFF and more) show in the grid and the carousel as tiles with their cover art, or a waveform when they have none, and play in the viewer.
+- Audio tracks and subtitles: a Tracks menu in the control bar switches the audio track and shows text subtitles (SRT, ASS) as captions; picture subtitles are burned into a converted stream. The `A` and `S` keys cycle them.
+- More image formats: HEIC and HEIF, the preview inside RAW files (CR2, CR3, NEF, ARW, DNG, RAF, ORF and others), multi-page TIFF with a page chooser, PSD, JPEG XL, EXR and HDR.
+- Video tiles show a frame and the length, also for MKV, AVI and WMV files the webview can't read, using FFmpeg when it is there. The info panel shows a video's or sound's length, size and codec.
+
+### Notes
+
+- A RAW file with no preview inside it has no picture: full RAW decoding needs a library with a licence Bloom can't take.
+- HEIC is decoded in software on every system and limited to 16384 pixels a side.
+
 ## 0.2.0
 
 The first release you can download: a `.sprout` file per platform on the GitHub release page (macOS Apple silicon, Windows, Linux x64).
