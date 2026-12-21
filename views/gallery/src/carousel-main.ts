@@ -226,6 +226,9 @@ croft.ready.then(async ({ theme }) => {
   viewer.addEventListener("bloom-original", () => {
     carousel.original().catch(report);
   });
+  viewer.addEventListener("bloom-page", (event) => {
+    carousel.showPage((event as CustomEvent<number>).detail).catch(report);
+  });
   viewer.addEventListener("bloom-range", (event) => {
     carousel.see((event as CustomEvent<Range>).detail).catch(report);
   });

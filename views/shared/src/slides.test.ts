@@ -373,3 +373,30 @@ test("FR-18 audio with no FFmpeg and no way to play it is marked as needing FFmp
   assert.ok(held && "error" in held);
   assert.equal("needsFfmpeg" in held, true);
 });
+
+test("FR-20 a picture the webview can't draw is asked from bloom.image, and a TIFF's pages are chosen", async () => {
+  const asked: { id: string; page?: number }[] = [];
+  const sidecar = fakeSidecar({
+    "bloom.media": () => {
+      throw new Error("bloom.media must not be asked for a TIFF");
+    },
+    "bloom.image": (params) => {
+      const { id, page = 0 } = params as { id: string; page?: number };
+      asked.push({ id, page });
+      return { url: `d:${id}:${page}`, pages: id === "scan" ? 3 : 1 };
+    },
+  });
+  const urls = new MediaUrls(
+    sidecar,
+    () => {},
+    () => {},
+  );
+  const scan: Item = { ...item("scan"), name: "scan.tiff" };
+  const photo: Item = { ...item("photo"), name: "photo.heic" };
+  await urls.want([scan, photo]);
+  assert.deepEqual(urls.get("scan"), { url: "d:scan:0", pages: 3, page: 0 });
+  assert.deepEqual(urls.get("photo"), { url: "d:photo:0" }, "one page: no chooser");
+  await urls.showPage(scan, 2);
+  assert.deepEqual(urls.get("scan"), { url: "d:scan:2", pages: 3, page: 2 });
+  assert.deepEqual(asked.at(-1), { id: "scan", page: 2 });
+});

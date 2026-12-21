@@ -650,6 +650,36 @@ export class BloomViewer extends LitElement {
     return this.picture && (this.view ?? fitted(this.picture, this.#box));
   }
 
+  /** The pages of a multi-page picture (a TIFF), and the one shown. */
+  get #pages(): { pages: number; page: number } | undefined {
+    const { media } = this;
+    if (!media || !("url" in media) || media.pages === undefined) return undefined;
+    return { pages: media.pages, page: media.page ?? 0 };
+  }
+
+  #pageChooser() {
+    const at = this.#pages;
+    if (!at) return nothing;
+    const go = (page: number) => this.#emit("bloom-page", page);
+    return html`<div class="group" role="group" aria-label="Page">
+      <button
+        aria-label="Previous page"
+        ?disabled=${at.page <= 0}
+        @click=${() => go(at.page - 1)}
+      >
+        ‹
+      </button>
+      <span class="pages" role="status">Page ${at.page + 1} of ${at.pages}</span>
+      <button
+        aria-label="Next page"
+        ?disabled=${at.page >= at.pages - 1}
+        @click=${() => go(at.page + 1)}
+      >
+        ›
+      </button>
+    </div>`;
+  }
+
   /** Croft's picture is the reduced one, so looking closer needs the original (#76). */
   get #reduced(): boolean {
     const { media } = this;
@@ -961,6 +991,7 @@ export class BloomViewer extends LitElement {
           </button>
         </div>
         <span class="notice" role="status">${this.notice}</span>
+        ${this.#pageChooser()}
         <div class="group" role="group" aria-label="Show">
           ${SHOWS.map(
             ([value, label]) =>

@@ -187,6 +187,11 @@ export class Carousel {
     if (this.#item) await this.#urls.original(this.#item);
   }
 
+  /** Shows another page of the shown multi-page picture (a TIFF). */
+  async showPage(page: number): Promise<void> {
+    if (this.#item) await this.#urls.showPage(this.#item, page);
+  }
+
   step(by: number): Promise<void> {
     return this.#position === undefined ? Promise.resolve() : this.open(this.#position + by);
   }

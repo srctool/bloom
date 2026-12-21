@@ -6,9 +6,10 @@
  * grid's order, and their streaming addresses, with the neighbouring images preloaded so the
  * next step is quick (NFR-4).
  */
-import type { Item, MediaResult, PlayCaps, PlayResult } from "@srctool/bloom-protocol";
+import type { ImageResult, Item, MediaResult, PlayCaps, PlayResult } from "@srctool/bloom-protocol";
 
 import { webviewCaps } from "./caps.js";
+import { mayHavePages, needsDecoder } from "./decoded.js";
 import { type HostImages, PENDING_MS } from "./hostimages.js";
 import type { Stream } from "./mseplayer.js";
 import { plays } from "./playback.js";
@@ -22,7 +23,7 @@ export const KEEP_URLS = 12;
  * closer, which asks for the original (`MediaUrls.original`).
  */
 export type Media =
-  | { url: string; reduced?: true }
+  | { url: string; reduced?: true; pages?: number; page?: number }
   | { stream: Stream }
   /** `needsFfmpeg`: the file plays once FFmpeg is there (Get FFmpeg, FR-17). */
   | { error: string; needsFfmpeg?: true };
@@ -68,6 +69,8 @@ export class MediaUrls {
   #turn = 0;
   /** The item `want` was last asked to show first. */
   #shown: string | undefined;
+  /** The page of a multi-page file each item shows, when it isn't the first. */
+  #pageOf = new Map<string, number>();
 
   constructor(
     sidecar: Sidecar,
@@ -107,6 +110,13 @@ export class MediaUrls {
     this.#changed();
   }
 
+  /** Shows another page of a multi-page picture (a TIFF), from 0. */
+  async showPage(item: Item, page: number): Promise<void> {
+    this.#pageOf.set(item.id, page);
+    await this.#fromSidecar(item);
+    this.#changed();
+  }
+
   /** Gets the addresses of `items`, the shown one first. */
   async want(items: readonly Item[]): Promise<void> {
     const turn = ++this.#turn;
@@ -122,7 +132,9 @@ export class MediaUrls {
         this.#keep(item.id, held);
         continue;
       }
-      if (item.kind === "image" && this.#images && (await this.#fromHost(item, this.#images))) {
+      // A TIFF may have pages, which only Bloom's decoder knows; the host's picture is page 0.
+      const host = item.kind === "image" && !mayHavePages(item.name) ? this.#images : undefined;
+      if (host && (await this.#fromHost(item, host))) {
         this.#changed();
         continue;
       }
@@ -171,6 +183,19 @@ export class MediaUrls {
       return;
     }
     try {
+      if (item.kind === "image" && needsDecoder(item.name)) {
+        const page = this.#pageOf.get(item.id) ?? 0;
+        const decoded = (await this.#sidecar.call("bloom.image", {
+          id: item.id,
+          ...(page > 0 ? { page } : {}),
+        })) as ImageResult;
+        this.#keep(item.id, {
+          url: decoded.url,
+          ...(decoded.pages > 1 ? { pages: decoded.pages, page } : {}),
+        });
+        this.#preload(item.id, decoded.url);
+        return;
+      }
       const { url } = (await this.#sidecar.call("bloom.media", { id: item.id })) as MediaResult;
       this.#keep(item.id, { url });
       if (item.kind === "image") this.#preload(item.id, url);

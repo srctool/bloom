@@ -4,9 +4,10 @@
 export type { FfmpegProgress, FfmpegStatus, PlayState } from "@srctool/bloom-protocol";
 export { connectView, type ViewClient } from "@srctool/sprout";
 export { APPEND_TYPES, collectCaps, PLAY_TYPES, webviewCaps } from "./caps.js";
-/** What Bloom's views share: the connection to Croft and the way to the sidecar. */
 export { Carousel, type StripEntry } from "./carousel.js";
 export { type Crumb, crumbs } from "./crumbs.js";
+/** What Bloom's views share: the connection to Croft and the way to the sidecar. */
+export { mayHavePages, needsDecoder } from "./decoded.js";
 export {
   clampWidth,
   INFO_WIDTH,

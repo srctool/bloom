@@ -4,6 +4,7 @@
 //! Bounds the memory that concurrent decodes use (NFR-5): each decode reserves its estimated
 //! bytes before it allocates, and waits while the budget is spent.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Condvar, Mutex, PoisonError};
 
 /// What all decodes running at once may use. An image needing more runs on its own.
@@ -13,6 +14,8 @@ pub struct Budget {
     limit: u64,
     used: Mutex<u64>,
     freed: Condvar,
+    /// The most that was ever reserved at once, for tests of the bound.
+    peak: AtomicU64,
 }
 
 /// Reserved bytes, given back on drop.
@@ -27,7 +30,13 @@ impl Budget {
             limit,
             used: Mutex::new(0),
             freed: Condvar::new(),
+            peak: AtomicU64::new(0),
         }
+    }
+
+    /// The most bytes that were reserved at the same time since the start.
+    pub fn peak(&self) -> u64 {
+        self.peak.load(Ordering::Relaxed)
     }
 
     /// Waits until `bytes` fit. A request over the whole limit is let in once nothing else is
@@ -41,6 +50,7 @@ impl Budget {
             .wait_while(used, |used| *used + bytes > self.limit)
             .unwrap_or_else(PoisonError::into_inner);
         *used += bytes;
+        self.peak.fetch_max(*used, Ordering::Relaxed);
         Reservation {
             budget: self,
             bytes,
