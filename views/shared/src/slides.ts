@@ -20,7 +20,22 @@ export const KEEP_URLS = 12;
  * `reduced` marks the host's 1600 px picture: right for fitting the window, but not for looking
  * closer, which asks for the original (`MediaUrls.original`).
  */
-export type Media = { url: string; reduced?: true } | { stream: Stream } | { error: string };
+export type Media =
+  | { url: string; reduced?: true }
+  | { stream: Stream }
+  /** `needsFfmpeg`: the file plays once FFmpeg is there (Get FFmpeg, FR-17). */
+  | { error: string; needsFfmpeg?: true };
+
+/** Codes of the sidecar's errors that Get FFmpeg answers. */
+const NEEDS_FFMPEG = ["bloom-video-play-unsupported", "bloom-ffmpeg-missing"];
+
+function failure(error: unknown): Media {
+  const code = (error as { data?: { code?: unknown } } | null)?.data?.code;
+  const error_ = error instanceof Error ? error.message : String(error);
+  return typeof code === "string" && NEEDS_FFMPEG.includes(code)
+    ? { error: error_, needsFfmpeg: true }
+    : { error: error_ };
+}
 
 /** `position` and up to `radius` on each side of it, nearest first, the next before the previous. */
 export function around(position: number, total: number, radius: number): number[] {
@@ -189,7 +204,7 @@ export class MediaUrls {
       }
       this.#keep(item.id, { stream });
     } catch (error) {
-      this.#keep(item.id, { error: error instanceof Error ? error.message : String(error) });
+      this.#keep(item.id, failure(error));
     }
   }
 

@@ -11,12 +11,13 @@ pub mod ffmpeg;
 pub mod index;
 pub mod info;
 pub mod play;
+pub mod sha256;
 pub mod sort;
 pub mod thumbs;
 pub mod walk;
 
 /// The plugin API version range this sprout is built against (`api` in `sprout.toml`).
-pub const API: &str = "^0.5";
+pub const API: &str = "^0.6";
 
 #[cfg(test)]
 mod tests {

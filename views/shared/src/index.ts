@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (C) 2026 Bloom contributors
 
-export type { PlayState } from "@srctool/bloom-protocol";
+export type { FfmpegProgress, FfmpegStatus, PlayState } from "@srctool/bloom-protocol";
 export { connectView, type ViewClient } from "@srctool/sprout";
 export { APPEND_TYPES, collectCaps, PLAY_TYPES, webviewCaps } from "./caps.js";
 /** What Bloom's views share: the connection to Croft and the way to the sidecar. */
@@ -21,6 +21,13 @@ export {
   type TreeState,
 } from "./dock.js";
 export { type EventHost, subscribe } from "./events.js";
+export {
+  type Card,
+  cardFor,
+  FfmpegGet,
+  PROGRESS_TOPIC as FFMPEG_PROGRESS_TOPIC,
+  percent,
+} from "./ffmpegget.js";
 export {
   copyPath,
   type FileRef,

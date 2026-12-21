@@ -598,6 +598,75 @@
           }
         }
       }
+    },
+    "FfmpegStatusParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "FfmpegStatus": {
+      "description": "Where the FFmpeg in use comes from. Found in this order: `setting` (the `ffmpegPath` setting, copied into Bloom's storage), `system` (on `PATH`), `downloaded` (Get FFmpeg, in storage). `hardware` names the hardware H.264 encoders that work on this machine (checked with a one-frame encode); `tooOld` is set when the version is below what Bloom's arguments need. `canGet` says whether Get FFmpeg has a pinned build for this OS and CPU; `getting` is the id of a download under way.",
+      "type": "object",
+      "required": ["found", "hardware"],
+      "additionalProperties": false,
+      "properties": {
+        "found": { "type": "boolean" },
+        "path": {
+          "description": "Where it runs from: a command name on `PATH`, or a path inside Bloom's storage.",
+          "type": "string"
+        },
+        "version": { "type": "string" },
+        "source": { "enum": ["system", "downloaded", "setting"] },
+        "hardware": { "type": "array", "items": { "type": "string" } },
+        "tooOld": { "type": "boolean" },
+        "canGet": { "type": "boolean" },
+        "getting": { "type": "string", "minLength": 1 }
+      }
+    },
+    "FfmpegGetParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "FfmpegGetResult": {
+      "description": "The download runs in the background; `bloom.ffmpeg.progress` follows `jobId`. Fails with `bloom-ffmpeg-failed` when no build is pinned for this machine.",
+      "type": "object",
+      "required": ["jobId"],
+      "additionalProperties": false,
+      "properties": {
+        "jobId": { "type": "string", "minLength": 1 }
+      }
+    },
+    "FfmpegRemoveParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "FfmpegRemoveResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "FfmpegProgress": {
+      "description": "Published as `bloom.ffmpeg.progress` (topic `srctool.bloom.ffmpeg.progress`). `done` and `total` are bytes of the download; `total` is 0 until the size is known. `state` is `running` while it downloads, then `verifying` and `unpacking`, then `done` once FFmpeg is in place, or `failed` with `error`: a checksum that didn't match, a download that broke, or an archive that couldn't be unpacked.",
+      "type": "object",
+      "required": ["jobId", "done", "total", "state"],
+      "additionalProperties": false,
+      "properties": {
+        "jobId": { "type": "string", "minLength": 1 },
+        "done": { "type": "integer", "minimum": 0 },
+        "total": { "type": "integer", "minimum": 0 },
+        "state": { "enum": ["running", "verifying", "unpacking", "done", "failed"] },
+        "error": {
+          "type": "object",
+          "required": ["code", "message"],
+          "additionalProperties": false,
+          "properties": {
+            "code": { "const": "bloom-ffmpeg-failed" },
+            "message": { "type": "string" }
+          }
+        }
+      }
     }
   }
 }

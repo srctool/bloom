@@ -9,6 +9,8 @@
 //! also commands declared in `sprout.toml` (the system action runs `bloom.open`), which arrive as
 //! `commands.execute`.
 
+mod download;
+mod ffmpeg;
 mod gallery;
 mod info;
 mod media;
@@ -34,6 +36,7 @@ use srctool_sprout::{Context, Sprout};
 
 use bloom_core::index::ItemId;
 use bloom_core::walk::MediaKind;
+use ffmpeg::Ffmpeg;
 use gallery::Gallery;
 use info::InfoParams;
 use media::MediaParams;
@@ -53,6 +56,9 @@ pub const COMMANDS: &[&str] = &[
     "bloom.play",
     "bloom.play.seek",
     "bloom.play.stop",
+    "bloom.ffmpeg.status",
+    "bloom.ffmpeg.get",
+    "bloom.ffmpeg.remove",
 ];
 
 /// What the sidecar is started with.
@@ -66,6 +72,12 @@ pub struct Config {
 /// The sidecar with every method Bloom serves. A function, not `main`, so tests can serve it
 /// over an in-memory pipe.
 pub fn sprout(config: Config) -> Sprout {
+    sprout_with(config, None)
+}
+
+/// [`sprout`] with another list of builds for Get FFmpeg than `bloom_core::ffmpeg::PINS`: for
+/// tests, which give it a build served by their fake host.
+pub fn sprout_with(config: Config, pins: Option<&'static [bloom_core::ffmpeg::Pin]>) -> Sprout {
     let fixed = config.project.is_some();
     let state = Arc::new(State {
         fixed,
@@ -73,6 +85,7 @@ pub fn sprout(config: Config) -> Sprout {
         thumbs: Thumbs::default(),
         player: Player::default(),
         processes: Processes::default(),
+        ffmpeg: Ffmpeg::new(pins),
     });
     let (changed, rescan) = (state.clone(), state.clone());
     let (output, exit, hidden) = (state.clone(), state.clone(), state.clone());
@@ -118,6 +131,7 @@ struct State {
     thumbs: Thumbs,
     player: Player,
     processes: Processes,
+    ffmpeg: Arc<Ffmpeg>,
 }
 
 async fn execute(
@@ -207,6 +221,23 @@ async fn call(
             state
                 .player
                 .stop(&state.processes, &ctx, read::<StopParams>(args)?)
+                .await?;
+            reply(serde_json::Map::new())
+        }
+        "bloom.ffmpeg.status" => {
+            read::<ffmpeg::Empty>(args)?;
+            reply(state.ffmpeg.status(&ctx, &state.processes).await?)
+        }
+        "bloom.ffmpeg.get" => {
+            read::<ffmpeg::Empty>(args)?;
+            let job = state.ffmpeg.get(&ctx, &state.processes).await?;
+            reply(serde_json::json!({ "jobId": job }))
+        }
+        "bloom.ffmpeg.remove" => {
+            read::<ffmpeg::Empty>(args)?;
+            state
+                .ffmpeg
+                .remove(&ctx, &state.processes, &state.player)
                 .await?;
             reply(serde_json::Map::new())
         }

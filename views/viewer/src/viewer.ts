@@ -11,6 +11,7 @@ import {
   cannotShow,
   centreFor,
   EVERYTHING,
+  type FfmpegGet,
   type FilterEvent,
   fitted,
   Glider,
@@ -96,6 +97,7 @@ export class BloomViewer extends LitElement {
     query: { attribute: false },
     played: { state: true },
     streams: { attribute: false },
+    ffmpeg: { attribute: false },
     quality: { state: true },
     player: { state: true },
     fullscreen: { type: Boolean },
@@ -208,6 +210,29 @@ export class BloomViewer extends LitElement {
       place-content: center;
       padding: 24px;
       text-align: center;
+    }
+    .card {
+      display: grid;
+      gap: 12px;
+      justify-items: center;
+      max-width: 36em;
+    }
+    .card progress {
+      width: 16em;
+      accent-color: var(--camo-color-primary, AccentColor);
+    }
+    .card button {
+      padding: 6px 16px;
+      border: 1px solid var(--camo-color-outline-variant, ButtonBorder);
+      border-radius: var(--camo-shape-full, 999px);
+      background: var(--camo-color-primary-container, ButtonFace);
+      color: var(--camo-color-on-primary-container, ButtonText);
+      font: inherit;
+      cursor: pointer;
+    }
+    .card .why {
+      color: var(--camo-color-on-surface-variant, GrayText);
+      font-size: var(--camo-type-label-medium-size, 12px);
     }
     .spinner {
       position: absolute;
@@ -331,6 +356,8 @@ export class BloomViewer extends LitElement {
   declare fullscreen: boolean;
   /** The host's streams, to play a converted video (FR-16); without it one can't be played. */
   declare streams: StreamHost | undefined;
+  /** Gets FFmpeg for a video that needs it (B9); without it the file's own message shows. */
+  declare ffmpeg: FfmpegGet | undefined;
   /** The quality the converted video is at, for the control bar's chip. */
   declare private quality: string | undefined;
   /** The video on screen, once the player knows its size and length. */
@@ -378,6 +405,7 @@ export class BloomViewer extends LitElement {
     this.fullscreen = false;
     this.played = undefined;
     this.streams = undefined;
+    this.ffmpeg = undefined;
     this.quality = undefined;
     this.addEventListener("keydown", (event) => this.#keydown(event));
   }
@@ -399,6 +427,9 @@ export class BloomViewer extends LitElement {
     const player = this.#video ?? undefined;
     if (player !== this.player) this.player = player;
     this.#attach(player);
+    if (changed.has("media") && this.media && "needsFfmpeg" in this.media) {
+      this.ffmpeg?.need().catch(() => {});
+    }
     // A step glides; a changed total (a filter, files found) jumps, so it never chases a moving end.
     if (changed.has("position") || changed.has("total")) this.#follow(!changed.has("position"));
     if (changed.has("played") || changed.has("item") || changed.has("media")) {
@@ -757,6 +788,10 @@ export class BloomViewer extends LitElement {
       />`;
     }
     if (!item) return nothing;
+    if (media && "error" in media && media.needsFfmpeg && this.ffmpeg) {
+      const card = this.#ffmpegCard(item.name, media.error);
+      if (card) return card;
+    }
     if (media && "error" in media) {
       return html`<div class="message">Couldn't show ${item.name}.<br />${media.error}</div>`;
     }
@@ -772,6 +807,50 @@ export class BloomViewer extends LitElement {
       return html`<div class="message">Bloom can't play ${item.name} yet.</div>`;
     }
     return nothing;
+  }
+
+  /**
+   * The Get FFmpeg card for a file that needs FFmpeg (UI B4, B9): the offer, the download's
+   * progress, or what went wrong with a Retry. Nothing once FFmpeg is there (the file is tried
+   * again) or when there is no card to show.
+   */
+  #ffmpegCard(name: string, why: string) {
+    const ffmpeg = this.ffmpeg;
+    const card = ffmpeg?.card;
+    if (!ffmpeg || !card) return undefined;
+    const get = () => {
+      ffmpeg.get().catch(() => {});
+    };
+    switch (card.kind) {
+      case "offer":
+        return html`<div class="message"><div class="card">
+          <div>This format needs FFmpeg.</div>
+          <div class="why">${name}</div>
+          <button @click=${get}>Get FFmpeg</button>
+        </div></div>`;
+      case "unavailable":
+        return html`<div class="message"><div class="card">
+          <div>This format needs FFmpeg.</div>
+          <div class="why">Bloom has no FFmpeg to download for this computer. ${why}</div>
+        </div></div>`;
+      case "running":
+        return html`<div class="message"><div class="card">
+          <div>${card.text}</div>
+          <progress
+            aria-label="Getting FFmpeg"
+            max="1"
+            value=${card.fraction ?? nothing}
+          ></progress>
+        </div></div>`;
+      case "failed":
+        return html`<div class="message"><div class="card">
+          <div>Couldn't get FFmpeg.</div>
+          <div class="why">${card.message}</div>
+          <button @click=${get}>Retry</button>
+        </div></div>`;
+      default:
+        return undefined;
+    }
   }
 
   /** The single control bar over the video's lower edge (FR-9). */

@@ -13,6 +13,7 @@ import {
   connectView,
   copyPath,
   EVERYTHING,
+  FfmpegGet,
   type FolderState,
   followFolder,
   followFullScreen,
@@ -174,6 +175,12 @@ croft.ready.then(async ({ theme }) => {
   };
   // Converted videos (remux, transcode) arrive as streams and play through Media Source Extensions.
   viewer.streams = hostStreams(croft, sidecar);
+  // A video that needs FFmpeg offers to get it, and plays once it is there (FR-17, AC-12).
+  const getting = new FfmpegGet(sidecar, croft, () => viewer.requestUpdate());
+  getting.onReady = () => {
+    carousel.retry().catch(report);
+  };
+  viewer.ffmpeg = getting;
   viewer.addEventListener("bloom-played", (event) => {
     infoPanel.played = (event as CustomEvent<Played | undefined>).detail;
   });

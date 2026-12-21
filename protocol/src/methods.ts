@@ -192,3 +192,29 @@ export interface ThumbsEvent {
   thumbs: Thumb[];
   done: boolean;
 }
+
+export interface FfmpegStatus {
+  found: boolean;
+  /** A command name on `PATH`, or a path inside Bloom's storage. */
+  path?: string;
+  version?: string;
+  source?: "system" | "downloaded" | "setting";
+  /** Hardware H.264 encoders that work on this machine. */
+  hardware: string[];
+  tooOld?: boolean;
+  /** A pinned build exists for this OS and CPU. */
+  canGet?: boolean;
+  /** The id of a download under way. */
+  getting?: string;
+}
+export interface FfmpegGetResult {
+  jobId: string;
+}
+/** Published as `bloom.ffmpeg.progress` (topic `srctool.bloom.ffmpeg.progress`). */
+export interface FfmpegProgress {
+  jobId: string;
+  done: number;
+  total: number;
+  state: "running" | "verifying" | "unpacking" | "done" | "failed";
+  error?: { code: "bloom-ffmpeg-failed"; message: string };
+}
