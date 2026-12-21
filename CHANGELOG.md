@@ -4,6 +4,20 @@ All notable changes to Bloom. The format follows [Keep a Changelog](https://keep
 
 ## Unreleased
 
+## 1.1.1
+
+Bloom now runs on Croft 0.7. Croft 0.7 refuses a sprout that asks for plugin API `^0.6`, so Bloom 1.1.0 would not install there. There are no new features and no new permissions.
+
+**These files are unsigned.** Croft installs an unsigned sprout after a warning and asks you to confirm it. Check your download against `SHA256SUMS` on the release. Signed releases follow when Croft can sign.
+
+### Needs
+
+- Croft 0.7 or newer (plugin API `^0.7`). Bloom 1.1.0 stays the version for Croft 0.6.
+
+### Changed
+
+- Bloom is built against Croft's plugin API 0.7.
+
 ## 1.1.0
 
 Bloom plays and shows any format. FFmpeg is a separate program that Bloom finds on your computer or fetches for you; Bloom never bundles it.
