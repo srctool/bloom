@@ -11,7 +11,7 @@
   },
   "dependencies": {
     "@srctool/bloom-protocol": "workspace:*",
-    "@srctool/sprout": "https://github.com/srctool/croft/releases/download/v0.5.0/srctool-sprout-0.5.0.tgz",
+    "@srctool/sprout": "https://github.com/srctool/croft/releases/download/v0.7.0/srctool-sprout-0.7.0.tgz",
     "lit": "^3.3.3"
   },
   "main": "dist/index.js",
