@@ -167,7 +167,12 @@ async fn call(
         "bloom.thumbs" => {
             let params: ThumbsParams = read(args)?;
             let paths = |ids: &[_]| state.gallery.paths(&params.index_id, ids);
-            reply(state.thumbs.request(&ctx, &params, paths).await?)
+            reply(
+                state
+                    .thumbs
+                    .request(&ctx, &state.processes, &params, paths)
+                    .await?,
+            )
         }
         "bloom.thumbs.cancel" => {
             let params: CancelParams = read(args)?;

@@ -13,9 +13,12 @@ use std::time::Duration;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
+use bloom_core::audio;
 use bloom_core::cache::{Cache, DEFAULT_MAX_BYTES};
 use bloom_core::index::ItemId;
-use bloom_core::thumbs::{Event, RequestId, ThumbQueue, ThumbSize, default_workers};
+use bloom_core::thumbs::{
+    self, Event, RequestId, ThumbError, ThumbQueue, ThumbSize, default_workers,
+};
 use croft_protocol::{ErrorCode, RpcError};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -24,6 +27,7 @@ use tokio::sync::mpsc;
 
 use crate::gallery::{error, lock};
 use crate::media::active_project;
+use crate::process::Processes;
 
 const TOPIC: &str = "srctool.bloom.thumbs";
 /// Most ids one request may name: more than a screen and its margins.
@@ -31,6 +35,9 @@ const MAX_IDS: usize = 500;
 /// Thumbnails per event, and how long one waits for company.
 const BATCH: usize = 8;
 const LINGER: Duration = Duration::from_millis(30);
+/// FFmpeg decoding an audio file for its cover or waveform; one that takes longer is on a drive
+/// that isn't there.
+const AUDIO_WITHIN: Duration = Duration::from_secs(60);
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -69,7 +76,11 @@ pub struct Thumbs {
 }
 
 impl Thumbs {
-    async fn running(&self, ctx: &Context) -> Result<Arc<Running>, RpcError> {
+    async fn running(
+        &self,
+        ctx: &Context,
+        processes: &Processes,
+    ) -> Result<Arc<Running>, RpcError> {
         let project = active_project(ctx).await?;
         if let Some((id, running)) = &*lock(&self.running)
             && *id == project
@@ -94,10 +105,29 @@ impl Thumbs {
         let (events, received) = mpsc::unbounded_channel();
         let active = Active::default();
         tokio::spawn(deliver(ctx.clone(), received, active.clone()));
-        let queue = ThumbQueue::new(Arc::new(cache), default_workers(), move |event| {
-            // Only passes it on: the queue calls this with its lock held.
-            let _ = events.send(event);
-        });
+        // The queue's workers are plain threads; an audio file's picture comes from FFmpeg, which
+        // only the host can run, so those block on the runtime for the answer.
+        let (handle, owner, programs) = (
+            tokio::runtime::Handle::current(),
+            ctx.clone(),
+            processes.clone(),
+        );
+        let cache = Arc::new(cache);
+        let queue = ThumbQueue::with_maker(
+            default_workers(),
+            move |path, size| {
+                if !audio::is_audio(path) {
+                    return thumbs::cached(&cache, path, size);
+                }
+                thumbs::cached_by(&cache, path, size, || {
+                    handle.block_on(audio_picture(&owner, &programs, path, size.long_edge()))
+                })
+            },
+            move |event| {
+                // Only passes it on: the queue calls this with its lock held.
+                let _ = events.send(event);
+            },
+        );
         let running = Arc::new(Running { queue, active });
         *current = Some((project, running.clone()));
         Ok(running)
@@ -107,6 +137,7 @@ impl Thumbs {
     pub async fn request(
         &self,
         ctx: &Context,
+        processes: &Processes,
         params: &ThumbsParams,
         items: impl FnOnce(&[ItemId]) -> Result<Vec<Option<PathBuf>>, RpcError>,
     ) -> Result<ThumbsResult, RpcError> {
@@ -117,7 +148,7 @@ impl Thumbs {
         }
         let ids: Vec<ItemId> = params.ids.iter().cloned().map(ItemId::from).collect();
         let paths = items(&ids)?;
-        let running = self.running(ctx).await?;
+        let running = self.running(ctx, processes).await?;
 
         let mut jobs = Vec::new();
         let mut unknown = Vec::new();
@@ -203,6 +234,35 @@ pub fn project_folder(cache: &Path, project: &str) -> PathBuf {
         .collect();
     let key = if key.is_empty() { "_".to_owned() } else { key };
     cache.join(key)
+}
+
+/// The picture of an audio file (FR-18): its cover art, and when it has none or it won't decode,
+/// a waveform drawn from the decoded peaks. No FFmpeg, or nothing to draw, is a failed thumbnail:
+/// the tile keeps its placeholder.
+async fn audio_picture(
+    ctx: &Context,
+    processes: &Processes,
+    path: &Path,
+    edge: u32,
+) -> Result<Vec<u8>, ThumbError> {
+    let cover = processes
+        .run(ctx, "ffmpeg", &audio::cover_args(path), AUDIO_WITHIN)
+        .await;
+    if let Ok(done) = cover
+        && done.code == Some(0)
+        && !done.stdout.is_empty()
+        && let Ok(webp) = thumbs::from_picture(&done.stdout, edge)
+    {
+        return Ok(webp);
+    }
+    let decoded = processes
+        .run(ctx, "ffmpeg", &audio::peaks_args(path), AUDIO_WITHIN)
+        .await
+        .map_err(|_| ThumbError::Io {
+            message: "FFmpeg can't be run".to_owned(),
+        })?;
+    let peaks = audio::peaks(&decoded.stdout, edge as usize);
+    thumbs::waveform(&peaks, edge)
 }
 
 fn entry(event: Event) -> Option<(RequestId, Option<Value>)> {

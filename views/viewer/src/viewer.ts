@@ -23,6 +23,7 @@ import {
   type Played,
   type PlayState,
   panned,
+  plays,
   type Range,
   SHOWS,
   type StreamHost,
@@ -194,6 +195,40 @@ export class BloomViewer extends LitElement {
       width: 100%;
       height: 100%;
       object-fit: contain;
+    }
+    .art {
+      position: absolute;
+      inset: 0 0 72px;
+      display: grid;
+      place-content: center;
+      justify-items: center;
+      gap: 16px;
+    }
+    .art img {
+      position: static;
+      max-width: min(70%, 420px);
+      max-height: 55vh;
+      min-width: 240px;
+      border-radius: 8px;
+      object-fit: contain;
+      image-rendering: auto;
+    }
+    .art .note {
+      font-size: 96px;
+      opacity: 0.5;
+    }
+    .art .title {
+      max-width: 80%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      opacity: 0.8;
+    }
+    .stage .art + video {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      opacity: 0;
     }
     bloom-controls {
       position: absolute;
@@ -423,7 +458,7 @@ export class BloomViewer extends LitElement {
   }
 
   override updated(changed: PropertyValues) {
-    if (this.item?.kind !== "video") this.#continue = false;
+    if (!plays(this.item?.kind)) this.#continue = false;
     const player = this.#video ?? undefined;
     if (player !== this.player) this.player = player;
     this.#attach(player);
@@ -487,7 +522,7 @@ export class BloomViewer extends LitElement {
   /** Names what is shown: an address, or for a converted video its stream. */
   get #url(): string | undefined {
     const { item, media } = this;
-    if (!item || item.kind === "audio" || !media) return undefined;
+    if (!item || !media) return undefined;
     if ("stream" in media) return `stream:${media.stream.playId}:${media.stream.streamId}`;
     return "url" in media ? media.url : undefined;
   }
@@ -553,7 +588,7 @@ export class BloomViewer extends LitElement {
       return;
     }
     this.#waiting();
-    if (item?.kind === "video") {
+    if (plays(item?.kind)) {
       this.picture = undefined;
       return;
     }
@@ -743,7 +778,8 @@ export class BloomViewer extends LitElement {
         .playbackRate=${this.speed}
         @loadedmetadata=${(event: Event) => {
           const video = event.target as HTMLVideoElement;
-          if (cannotShow(video)) {
+          // A sound has no picture to show, so a missing size is only a fault for a video.
+          if (this.item?.kind === "video" && cannotShow(video)) {
             this.#failed();
             return;
           }
@@ -796,7 +832,7 @@ export class BloomViewer extends LitElement {
       return html`<div class="message">Couldn't show ${item.name}.<br />${media.error}</div>`;
     }
     if (this.broken) {
-      const what = item.kind === "video" ? "play" : "show";
+      const what = plays(item.kind) ? "play" : "show";
       return html`<div class="message">Couldn't ${what} ${item.name}.</div>`;
     }
     const url = this.#url;
@@ -804,7 +840,18 @@ export class BloomViewer extends LitElement {
       return url ? this.#player(url, item.name, !(media && "stream" in media)) : nothing;
     }
     if (item.kind === "audio") {
-      return html`<div class="message">Bloom can't play ${item.name} yet.</div>`;
+      // The cover or waveform stands where the picture would, the `<video>` that plays the
+      // sound has none to show, and the same control bar drives it (FR-18, UI B7).
+      return url
+        ? html`<div class="art" @click=${() => this.#video && togglePlay(this.#video)}>
+            ${
+              this.thumb
+                ? html`<img src=${this.thumb} alt="" draggable="false" />`
+                : html`<div class="note" aria-hidden="true">♪</div>`
+            }
+            <div class="title">${item.name}</div>
+          </div>${this.#player(url, item.name, !(media && "stream" in media))}`
+        : nothing;
     }
     return nothing;
   }
@@ -855,7 +902,7 @@ export class BloomViewer extends LitElement {
 
   /** The single control bar over the video's lower edge (FR-9). */
   #controls() {
-    if (this.item?.kind !== "video" || !this.#url) return nothing;
+    if (!plays(this.item?.kind) || !this.#url) return nothing;
     return html`<bloom-controls
       .video=${this.player}
       .quality=${this.quality}

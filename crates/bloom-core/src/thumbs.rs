@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Bloom contributors
 
 //! Thumbnails of images (FR-4): decode, apply the EXIF orientation, resize, encode lossy WebP.
-//! Video and audio first frames come later (M1-3, M2-9).
+//! Audio files get their cover art or a waveform (FR-18); video frames come later (M2-9).
 //!
 //! Huge images are the memory risk (NFR-5): JPEGs are decoded at 1/2, 1/4 or 1/8 scale, other
 //! formats are refused above [`MAX_DECODED_BYTES`], and decodes running at once share a byte budget
@@ -103,6 +103,62 @@ pub fn cached(cache: &Cache, path: &Path, size: ThumbSize) -> Result<Arc<Vec<u8>
     let meta = std::fs::metadata(path)?;
     let key = CacheKey::new(path, meta.len(), meta.modified().ok(), size as u8);
     cache.get_or_make(&key, || make(path, size))
+}
+
+/// Like [`cached`], for a thumbnail that isn't made from the file's own pixels (an audio file's
+/// cover or waveform): `make` runs only when the cache has none.
+pub fn cached_by(
+    cache: &Cache,
+    path: &Path,
+    size: ThumbSize,
+    make: impl FnOnce() -> Result<Vec<u8>, ThumbError>,
+) -> Result<Arc<Vec<u8>>, ThumbError> {
+    let meta = std::fs::metadata(path)?;
+    let key = CacheKey::new(path, meta.len(), meta.modified().ok(), size as u8);
+    cache.get_or_make(&key, make)
+}
+
+/// The WebP thumbnail of a picture that is already in memory (an audio file's cover art), no
+/// longer than `edge` on either side.
+pub fn from_picture(bytes: &[u8], edge: u32) -> Result<Vec<u8>, ThumbError> {
+    catch_unwind(AssertUnwindSafe(|| {
+        let reader = ImageReader::new(std::io::Cursor::new(bytes))
+            .with_guessed_format()
+            .map_err(ThumbError::decode)?;
+        let mut limits = Limits::default();
+        limits.max_alloc = Some(MAX_DECODED_BYTES);
+        let mut reader = reader;
+        reader.limits(limits);
+        let image = reader.decode().map_err(ThumbError::decode)?;
+        let thumb = if image.width().max(image.height()) > edge {
+            image.thumbnail(edge, edge)
+        } else {
+            image
+        };
+        encode(&thumb)
+    }))
+    .unwrap_or_else(|_| Err(ThumbError::decode("the decoder crashed")))
+}
+
+/// A waveform picture of `peaks` (0.0 to 1.0 each, as [`crate::audio::peaks`] gives them): light
+/// bars mirrored about the middle on a dark ground, `edge` wide and three quarters as tall.
+pub fn waveform(peaks: &[f32], edge: u32) -> Result<Vec<u8>, ThumbError> {
+    if peaks.is_empty() {
+        return Err(ThumbError::decode("no audio to draw"));
+    }
+    let (width, height) = (edge.max(8), (edge * 3 / 4).max(6));
+    let ground = image::Rgb([32, 36, 43]);
+    let bar = image::Rgb([154, 167, 184]);
+    let mut picture = image::RgbImage::from_pixel(width, height, ground);
+    let middle = height / 2;
+    for x in 0..width {
+        let at = (x as usize * peaks.len() / width as usize).min(peaks.len() - 1);
+        let reach = ((peaks[at].clamp(0.0, 1.0) * (height / 2 - 1) as f32).round() as u32).max(1);
+        for y in middle.saturating_sub(reach)..=(middle + reach).min(height - 1) {
+            picture.put_pixel(x, y, bar);
+        }
+    }
+    encode(&DynamicImage::ImageRgb8(picture))
 }
 
 /// Makes the WebP thumbnail of the image at `path`.

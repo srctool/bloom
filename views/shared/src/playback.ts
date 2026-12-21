@@ -10,6 +10,11 @@ export function speeds(current: number): readonly number[] {
   return SPEEDS.includes(current) ? SPEEDS : [...SPEEDS, current].sort((a, b) => a - b);
 }
 
+/** Kinds that play: both go through `bloom.play` and the one control bar (FR-9, FR-18). */
+export function plays(kind: string | undefined): boolean {
+  return kind === "video" || kind === "audio";
+}
+
 export interface Playable {
   readonly paused: boolean;
   readonly ended: boolean;
