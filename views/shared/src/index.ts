@@ -166,6 +166,23 @@ export {
   type ThumbStream,
   thumbLoader,
 } from "./thumbs.js";
+export {
+  audioOf,
+  type CaptionRun,
+  type Change,
+  type Cue,
+  changeFor,
+  cuesAt,
+  defaultAudio,
+  nextId,
+  nextSubtitle,
+  parseVtt,
+  runs,
+  subtitleOf,
+  type TrackChoice,
+  type Tracks,
+  trackLabel,
+} from "./tracks.js";
 export { type FolderNode, folderTree } from "./tree.js";
 export { GridWindow } from "./window.js";
 export { fitted, MAX_SCALE, panned, type Size, type Zoom, zoomed } from "./zoom.js";

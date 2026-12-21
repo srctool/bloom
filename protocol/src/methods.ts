@@ -154,6 +154,22 @@ export interface PlayResult {
   durationMs?: number;
   tracks: { audio: AudioTrack[]; subtitles: SubtitleTrack[] };
 }
+export interface TracksParams {
+  playId: string;
+  audioTrack?: number;
+  subtitle?: number;
+}
+/** FFmpeg has stopped; ask the next stream with `bloom.play.seek` from where the player is. */
+export interface TracksResult {
+  streamId?: string;
+}
+export interface SubtitlesParams {
+  id: string;
+  track: number;
+}
+export interface SubtitlesResult {
+  vtt: string;
+}
 export interface SeekParams {
   playId: string;
   /** Seconds into the file. */

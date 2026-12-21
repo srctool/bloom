@@ -513,6 +513,41 @@
         }
       }
     },
+    "TracksParams": {
+      "type": "object",
+      "required": ["playId"],
+      "additionalProperties": false,
+      "properties": {
+        "playId": { "type": "string", "minLength": 1 },
+        "audioTrack": { "type": "integer", "minimum": 0 },
+        "subtitle": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "TracksResult": {
+      "description": "FFmpeg has stopped; the next stream is the player's `bloom.play.seek`, which starts it with the new tracks.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "streamId": { "type": "string", "minLength": 1 }
+      }
+    },
+    "SubtitlesParams": {
+      "type": "object",
+      "required": ["id", "track"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "track": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "SubtitlesResult": {
+      "type": "object",
+      "required": ["vtt"],
+      "additionalProperties": false,
+      "properties": {
+        "vtt": { "type": "string" }
+      }
+    },
     "SeekParams": {
       "type": "object",
       "required": ["playId", "at"],

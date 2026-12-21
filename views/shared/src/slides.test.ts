@@ -400,3 +400,87 @@ test("FR-20 a picture the webview can't draw is asked from bloom.image, and a TI
   assert.deepEqual(urls.get("scan"), { url: "d:scan:2", pages: 3, page: 2 });
   assert.deepEqual(asked.at(-1), { id: "scan", page: 2 });
 });
+
+const TRACKS = {
+  audio: [
+    { id: 1, codec: "aac", language: "eng", default: true },
+    { id: 2, codec: "aac", language: "fra", default: false },
+  ],
+  subtitles: [
+    { id: 3, codec: "subrip", image: false },
+    { id: 4, codec: "hdmv_pgs_subtitle", image: true },
+  ],
+};
+const caps = { mime: [], mse: [] };
+
+test("FR-19 another audio track of a converted video stops FFmpeg through bloom.play.tracks and the player restarts it", async () => {
+  const calls: [string, unknown][] = [];
+  const sidecar = fakeSidecar({
+    "bloom.play": (params) => {
+      calls.push(["bloom.play", params]);
+      return { playId: "p1", plan: "remux", streamId: "s1", mime: "video/mp4", tracks: TRACKS };
+    },
+    "bloom.play.tracks": (params) => {
+      calls.push(["bloom.play.tracks", params]);
+      return {};
+    },
+  });
+  const urls = new MediaUrls(
+    sidecar,
+    () => {},
+    () => {},
+    undefined,
+    undefined,
+    undefined,
+    () => caps,
+  );
+  const movie = item("m", "video");
+  await urls.want([movie]);
+  assert.equal(
+    await urls.choose(movie, { subtitle: 3 }),
+    "none",
+    "a text subtitle is the viewer's",
+  );
+  assert.equal(await urls.choose(movie, { audio: 2 }), "restream");
+  assert.deepEqual(calls.at(-1), ["bloom.play.tracks", { playId: "p1", audioTrack: 2 }]);
+  const held = urls.get("m");
+  assert.deepEqual(held && "choice" in held ? held.choice : undefined, { subtitle: 3, audio: 2 });
+  assert.equal(calls.filter(([name]) => name === "bloom.play").length, 1, "no new play");
+});
+
+test("FR-19 a direct play and a picture subtitle are played again with the choice", async () => {
+  const asked: unknown[] = [];
+  const sidecar = fakeSidecar({
+    "bloom.play": (params) => {
+      asked.push(params);
+      const wanted = params as { audioTrack?: number };
+      return wanted.audioTrack === undefined
+        ? { playId: "p1", plan: "direct", url: "u", mime: "video/mp4", tracks: TRACKS }
+        : { playId: "p2", plan: "remux", streamId: "s2", mime: "video/mp4", tracks: TRACKS };
+    },
+    "bloom.play.stop": () => ({}),
+  });
+  const urls = new MediaUrls(
+    sidecar,
+    () => {},
+    () => {},
+    undefined,
+    undefined,
+    undefined,
+    () => caps,
+  );
+  const movie = item("m", "video");
+  await urls.want([movie]);
+  assert.deepEqual(urls.get("m") && "url" in (urls.get("m") ?? {}), true);
+  assert.equal(await urls.choose(movie, { audio: 2 }), "replay");
+  assert.deepEqual(asked.at(-1), { id: "m", caps, audioTrack: 2 });
+  assert.ok("stream" in (urls.get("m") ?? {}), "now a stream");
+
+  assert.equal(await urls.choose(movie, { subtitle: 4 }), "replay");
+  assert.deepEqual(asked.at(-1), { id: "m", caps, audioTrack: 2, subtitle: 4 });
+  // Stepping away and back asks with the choice again.
+  asked.length = 0;
+  await urls.want([item("x")]);
+  await urls.want([movie]);
+  assert.deepEqual(asked.at(-1), { id: "m", caps, audioTrack: 2, subtitle: 4 });
+});

@@ -131,6 +131,16 @@ part = "viewer"
 title = "Bloom: Stop"
 
 [[contributes.commands]]
+id = "bloom.play.tracks"
+part = "viewer"
+title = "Bloom: Audio Track and Subtitles"
+
+[[contributes.commands]]
+id = "bloom.subtitles"
+part = "viewer"
+title = "Bloom: Subtitles as Text"
+
+[[contributes.commands]]
 id = "bloom.ffmpeg.status"
 part = "viewer"
 title = "Bloom: FFmpeg Status"
