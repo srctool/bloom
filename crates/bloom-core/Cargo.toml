@@ -28,6 +28,13 @@ jpeg-decoder = { version = "0.3.2", default-features = false }
 webp = { version = "0.3.1", default-features = false }
 # Stable cache keys (MIT OR Apache-2.0).
 sha2 = "0.10.9"
+# Unpacking a downloaded FFmpeg (FR-17): `.zip` with deflate only, no other codecs (MIT).
+zip = { version = "2", default-features = false, features = ["deflate"] }
+# `.tar.gz` builds: tar (MIT OR Apache-2.0) over flate2's pure-Rust backend (MIT OR Apache-2.0).
+tar = { version = "0.4", default-features = false }
+# `.tar.xz` builds: a pure-Rust xz decoder (MIT).
+lzma-rs = "0.3"
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 # Reading `ffprobe -print_format json` (MIT OR Apache-2.0).
 serde_json = "1.0"
 

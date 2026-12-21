@@ -215,3 +215,32 @@ test("FR-16 a video nothing can play shows the sidecar's reason", async () => {
   await urls.want([item("v", "video")]);
   assert.deepEqual(urls.get("v"), { error: "Bloom can't play a.mkv without FFmpeg." });
 });
+
+test("FR-17 a video the sidecar can't play without FFmpeg is marked as needing it", async () => {
+  for (const [code, needs] of [
+    ["bloom-video-play-unsupported", true],
+    ["bloom-ffmpeg-missing", true],
+    ["bloom-ffmpeg-failed", false],
+  ] as const) {
+    const sidecar = fakeSidecar({
+      "bloom.play": () => {
+        throw Object.assign(new Error("Bloom can't play a.mkv without FFmpeg."), {
+          data: { code },
+        });
+      },
+    });
+    const urls = new MediaUrls(
+      sidecar,
+      () => {},
+      () => {},
+      undefined,
+      undefined,
+      0,
+      () => ({ mime: [], mse: [] }),
+    );
+    await urls.want([item("v", "video")]);
+    const held = urls.get("v");
+    assert.ok(held && "error" in held, code);
+    assert.equal("needsFfmpeg" in held, needs, code);
+  }
+});

@@ -2,7 +2,7 @@
 id = "srctool.bloom"
 name = "Bloom"
 version = "0.2.0"
-api = "^0.5"
+api = "^0.6"
 license = "MPL-2.0"
 icon = "icon.svg"
 
@@ -36,7 +36,9 @@ permissions = { ui = { pictureInPicture = true } }
 [[parts]]
 id = "formats"            # any format through FFmpeg (BL-5)
 memory = { sidecar = "40MB" }
-permissions = { process = ["ffmpeg", "ffprobe"], network = ["github.com", "objects.githubusercontent.com"] }
+# `storage` lets the host run the FFmpeg that Get FFmpeg (or a file chosen in Settings) put into the
+# sprout's own storage, as `bin/ffmpeg`: no absolute path, and nothing outside storage (Croft 0.6).
+permissions = { process = ["ffmpeg", "ffprobe", "storage"], network = ["github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"] }
 
 [[contributes.views]]
 id = "gallery"
@@ -122,6 +124,37 @@ title = "Bloom: Seek"
 id = "bloom.play.stop"
 part = "viewer"
 title = "Bloom: Stop"
+
+[[contributes.commands]]
+id = "bloom.ffmpeg.status"
+part = "viewer"
+title = "Bloom: FFmpeg Status"
+
+[[contributes.commands]]
+id = "bloom.ffmpeg.get"
+part = "formats"
+title = "Get FFmpeg"
+
+[[contributes.commands]]
+id = "bloom.ffmpeg.remove"
+part = "formats"
+title = "Remove FFmpeg"
+
+# Settings › Sprout options (FR-17). Progress doesn't fit a button, so the percentage is on the
+# viewer's card (B9). There is no `status` text: a sprout can read a setting but not write one.
+[[contributes.settings]]
+kind = "button"
+id = "ffmpegGet"
+part = "formats"
+label = "Get FFmpeg"
+command = "bloom.ffmpeg.get"
+
+[[contributes.settings]]
+kind = "button"
+id = "ffmpegRemove"
+part = "formats"
+label = "Remove FFmpeg"
+command = "bloom.ffmpeg.remove"
 
 [[contributes.openers]]
 id = "media"

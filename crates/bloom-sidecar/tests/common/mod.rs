@@ -82,6 +82,21 @@ pub struct Host {
     pub hardware_works: Vec<String>,
     /// A device with no `ffmpeg` on `PATH`.
     pub ffmpeg_missing: bool,
+    /// A device with no `ffprobe` on `PATH` (the `ffprobe` text is still what a copy in storage
+    /// prints).
+    pub ffprobe_missing: bool,
+    /// The sprout's storage folder the host hands out.
+    pub storage: tempfile::TempDir,
+    /// What `settings.get` answers; a key that isn't here is `null`.
+    pub settings: HashMap<String, Value>,
+    /// What `<command> -version` prints for a command, which exists only when listed here.
+    pub versions: HashMap<String, String>,
+    /// What `http.request` serves: the bytes at each address, with `Range` as a server does.
+    pub files: HashMap<String, Vec<u8>>,
+    /// An address that answers 302 with another one (GitHub's release assets do).
+    pub redirects: HashMap<String, String>,
+    /// Every `http.request`: the address and the `Range` header.
+    pub requests: Vec<(String, Option<String>)>,
     /// The calls that start and stop programs and streams, in the order they came.
     pub log: Vec<String>,
     /// What was written to each stream, and the streams that were closed.
@@ -131,6 +146,30 @@ impl Host {
             let path = self.cache.path().to_string_lossy().into_owned();
             let answer = request.clone().ok(json!({ "path": path }));
             self.send(Message::Response(answer)).await;
+        }
+        if let Message::Request(request) = &message
+            && request.method == "storage.path"
+        {
+            let path = self.storage.path().to_string_lossy().into_owned();
+            let answer = request.clone().ok(json!({ "path": path }));
+            self.send(Message::Response(answer)).await;
+        }
+        if let Message::Request(request) = &message
+            && request.method == "settings.get"
+        {
+            let key = request.params.clone().unwrap()["key"].clone();
+            let value = self
+                .settings
+                .get(key.as_str().unwrap())
+                .cloned()
+                .unwrap_or(Value::Null);
+            let answer = request.clone().ok(json!({ "value": value }));
+            self.send(Message::Response(answer)).await;
+        }
+        if let Message::Request(request) = &message
+            && request.method == "http.request"
+        {
+            self.http(request.clone()).await;
         }
         if let Message::Request(request) = &message
             && request.method == "projects.active"
@@ -262,6 +301,50 @@ impl Host {
         message
     }
 
+    /// Answers `http.request` the way a server with ranges does, and like the host: a body of at
+    /// most 32 MiB, and a redirect left to the caller.
+    async fn http(&mut self, request: Request) {
+        let params = request.params.clone().unwrap();
+        let url = params["url"].as_str().unwrap().to_owned();
+        let range = params["headers"]["Range"].as_str().map(str::to_owned);
+        self.requests.push((url.clone(), range.clone()));
+        let answer = if let Some(to) = self.redirects.get(&url) {
+            request.ok(json!({
+                "status": 302, "headers": { "location": to },
+                "body": { "data": "", "encoding": "utf8" },
+            }))
+        } else if let Some(bytes) = self.files.get(&url) {
+            let total = bytes.len();
+            let (status, from, to) = match range.as_deref().and_then(|r| r.strip_prefix("bytes=")) {
+                Some(span) => {
+                    let (a, b) = span.split_once('-').unwrap();
+                    let from: usize = a.parse().unwrap();
+                    let to = b.parse::<usize>().unwrap().min(total - 1);
+                    (206, from, to)
+                }
+                None => (200, 0, total - 1),
+            };
+            let body = &bytes[from..=to];
+            assert!(
+                body.len() <= 32 * 1024 * 1024,
+                "the host refuses a body this large"
+            );
+            let mut headers = json!({ "content-length": body.len().to_string() });
+            if status == 206 {
+                headers["content-range"] = json!(format!("bytes {from}-{to}/{total}"));
+            }
+            request.ok(json!({
+                "status": status, "headers": headers,
+                "body": { "data": STANDARD.encode(body), "encoding": "base64" },
+            }))
+        } else {
+            request.ok(json!({
+                "status": 404, "headers": {}, "body": { "data": "", "encoding": "utf8" },
+            }))
+        };
+        self.send(Message::Response(answer)).await;
+    }
+
     /// Answers `process.spawn` the way the host does: an id, then the output and the exit.
     async fn spawn(&mut self, request: Request) {
         let params = request.params.clone().unwrap();
@@ -273,16 +356,45 @@ impl Host {
             .map(|arg| arg.as_str().unwrap().to_owned())
             .collect();
         self.spawned.push((command.clone(), args.clone()));
+        if args == ["-version"] {
+            let id = format!("pr{}", self.spawned.len());
+            let known = self.versions.get(&command).cloned();
+            let answer = match known {
+                Some(text) => {
+                    let out = Notification::new(
+                        "process.output",
+                        Some(json!({
+                            "processId": id, "stream": "stdout", "encoding": "base64",
+                            "data": STANDARD.encode(text),
+                        })),
+                    );
+                    let exit = Notification::new(
+                        "process.exit",
+                        Some(json!({ "processId": id, "code": 0 })),
+                    );
+                    let answer = request.ok(json!({ "processId": id }));
+                    self.send(Message::Response(answer)).await;
+                    self.send(Message::Notification(out)).await;
+                    self.send(Message::Notification(exit)).await;
+                    return;
+                }
+                None => request.err(RpcError::new(ErrorCode::NotFound)),
+            };
+            self.send(Message::Response(answer)).await;
+            return;
+        }
         if command == "ffmpeg" && self.ffmpeg_missing {
             let answer = request.err(RpcError::new(ErrorCode::NotFound));
             self.send(Message::Response(answer)).await;
             return;
         }
-        if command == "ffmpeg" {
+        if command == "ffmpeg" || command.ends_with("/ffmpeg") || command.ends_with("/ffmpeg.exe") {
             self.spawn_ffmpeg(request, args).await;
             return;
         }
-        let Some(json) = self.ffprobe.clone().filter(|_| command == "ffprobe") else {
+        let Some(json) = self.ffprobe.clone().filter(|_| {
+            (command == "ffprobe" && !self.ffprobe_missing) || command.contains("/ffprobe")
+        }) else {
             let answer = request.err(RpcError::new(ErrorCode::NotFound));
             self.send(Message::Response(answer)).await;
             return;
@@ -505,10 +617,17 @@ impl Host {
 }
 
 pub fn start(config: Config) -> (Host, JoinHandle<Result<Exit, SproutError>>) {
+    start_with(config, None)
+}
+
+pub fn start_with(
+    config: Config,
+    pins: Option<&'static [bloom_core::ffmpeg::Pin]>,
+) -> (Host, JoinHandle<Result<Exit, SproutError>>) {
     let (live_tx, live) = mpsc::unbounded_channel();
     let (host_io, sidecar_io) = duplex(1024 * 1024);
     let (read, write) = split(sidecar_io);
-    let task = tokio::spawn(bloom_sidecar::sprout(config).serve(read, write));
+    let task = tokio::spawn(bloom_sidecar::sprout_with(config, pins).serve(read, write));
     let (read, write) = split(host_io);
     let host = Host {
         input: FramedRead::new(read, MessageCodec::default()),
@@ -536,6 +655,13 @@ pub fn start(config: Config) -> (Host, JoinHandle<Result<Exit, SproutError>>) {
         filters: "Filters:\n  ------\n ... tonemap V->V x\n .S. zscale V->V y\n".to_owned(),
         hardware_works: Vec::new(),
         ffmpeg_missing: false,
+        ffprobe_missing: false,
+        storage: tempfile::tempdir().expect("temp"),
+        settings: HashMap::new(),
+        versions: HashMap::new(),
+        files: HashMap::new(),
+        redirects: HashMap::new(),
+        requests: Vec::new(),
         log: Vec::new(),
         streams: HashMap::new(),
         closed: Vec::new(),
@@ -567,7 +693,11 @@ pub fn initialize_params() -> Value {
 
 /// A sidecar that has been through the handshake.
 pub async fn ready(config: Config) -> Host {
-    let (mut host, _task) = start(config);
+    ready_with(config, None).await
+}
+
+pub async fn ready_with(config: Config, pins: Option<&'static [bloom_core::ffmpeg::Pin]>) -> Host {
+    let (mut host, _task) = start_with(config, pins);
     host.request("initialize", Some(initialize_params())).await;
     host.send(handshake::initialized()).await;
     host

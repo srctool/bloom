@@ -175,6 +175,13 @@ export class Carousel {
     await Promise.all([this.#window.show(near, [], 3), this.#urls.want(wanted)]);
   }
 
+  /** Asks again for the shown item's file: FFmpeg arrived, or the first try failed. */
+  async retry(): Promise<void> {
+    if (this.#position === undefined || !this.#item) return;
+    this.#urls.forget([this.#item.id]);
+    await this.open(this.#position);
+  }
+
   /** The shown picture is being looked at closer: swap Croft's reduced copy for the original. */
   async original(): Promise<void> {
     if (this.#item) await this.#urls.original(this.#item);
