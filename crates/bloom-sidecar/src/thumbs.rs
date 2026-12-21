@@ -13,12 +13,12 @@ use std::time::Duration;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use bloom_core::audio;
 use bloom_core::cache::{Cache, DEFAULT_MAX_BYTES};
 use bloom_core::index::ItemId;
 use bloom_core::thumbs::{
     self, Event, RequestId, ThumbError, ThumbQueue, ThumbSize, default_workers,
 };
+use bloom_core::{audio, video};
 use croft_protocol::{ErrorCode, RpcError};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -27,7 +27,7 @@ use tokio::sync::mpsc;
 
 use crate::gallery::{error, lock};
 use crate::media::active_project;
-use crate::process::Processes;
+use crate::process::{Failed, Processes};
 
 const TOPIC: &str = "srctool.bloom.thumbs";
 /// Most ids one request may name: more than a screen and its margins.
@@ -38,6 +38,11 @@ const LINGER: Duration = Duration::from_millis(30);
 /// FFmpeg decoding an audio file for its cover or waveform; one that takes longer is on a drive
 /// that isn't there.
 const AUDIO_WITHIN: Duration = Duration::from_secs(60);
+/// FFmpeg seeking to and decoding one frame of a video; the same reasoning.
+const VIDEO_WITHIN: Duration = Duration::from_secs(60);
+/// Video frames made at once. Each is an FFmpeg process that opens a file and starts a decoder, so
+/// a few is plenty (the view's own grab uses two); the queue's workers wait for their turn here.
+const VIDEO_AT_ONCE: usize = 2;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -113,15 +118,27 @@ impl Thumbs {
             processes.clone(),
         );
         let cache = Arc::new(cache);
+        let frames = Arc::new(tokio::sync::Semaphore::new(VIDEO_AT_ONCE));
         let queue = ThumbQueue::with_maker(
             default_workers(),
             move |path, size| {
-                if !audio::is_audio(path) {
-                    return thumbs::cached(&cache, path, size);
+                if audio::is_audio(path) {
+                    return thumbs::cached_by(&cache, path, size, || {
+                        handle.block_on(audio_picture(&owner, &programs, path, size.long_edge()))
+                    });
                 }
-                thumbs::cached_by(&cache, path, size, || {
-                    handle.block_on(audio_picture(&owner, &programs, path, size.long_edge()))
-                })
+                if video::is_video(path) {
+                    return thumbs::cached_by(&cache, path, size, || {
+                        handle.block_on(video_frame(
+                            &owner,
+                            &programs,
+                            &frames,
+                            path,
+                            size.long_edge(),
+                        ))
+                    });
+                }
+                thumbs::cached(&cache, path, size)
             },
             move |event| {
                 // Only passes it on: the queue calls this with its lock held.
@@ -263,6 +280,47 @@ async fn audio_picture(
         })?;
     let peaks = audio::peaks(&decoded.stdout, edge as usize);
     thumbs::waveform(&peaks, edge)
+}
+
+/// A frame of a video (FR-4): FFmpeg's picture a second in, or the first one for a clip shorter
+/// than that. No FFmpeg, or a file it can't read, is a failed thumbnail: the tile keeps its
+/// placeholder, and the view asks again when it is shown again.
+async fn video_frame(
+    ctx: &Context,
+    processes: &Processes,
+    gate: &tokio::sync::Semaphore,
+    path: &Path,
+    edge: u32,
+) -> Result<Vec<u8>, ThumbError> {
+    // The gate is never closed.
+    let _turn = gate.acquire().await.map_err(|_| ThumbError::Io {
+        message: "the frame queue is closed".to_owned(),
+    })?;
+    for at in [video::FRAME_AT, video::FIRST] {
+        let run = processes
+            .run(
+                ctx,
+                "ffmpeg",
+                &video::frame_args(path, at, edge),
+                VIDEO_WITHIN,
+            )
+            .await;
+        match run {
+            Ok(done) if done.code == Some(0) && !done.stdout.is_empty() => {
+                if let Ok(webp) = thumbs::from_picture(&done.stdout, edge) {
+                    return Ok(webp);
+                }
+            }
+            // Past the end prints nothing; the first frame is tried next.
+            Ok(_) | Err(Failed::TooSlow) => {}
+            Err(_) => {
+                return Err(ThumbError::Io {
+                    message: "FFmpeg can't be run".to_owned(),
+                });
+            }
+        }
+    }
+    Err(ThumbError::decode("FFmpeg printed no frame"))
 }
 
 fn entry(event: Event) -> Option<(RequestId, Option<Value>)> {

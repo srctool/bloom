@@ -518,6 +518,9 @@ impl Host {
                 exit: Some(0),
                 ..Script::default()
             }
+        } else if has("-sn") {
+            // A video's frame for its thumbnail (`bloom_core::video::frame_args`): a script's.
+            self.ffmpeg.pop_front().unwrap_or_default()
         } else if has("-frames:v") {
             // The test encode of a hardware encoder.
             let encoder = args

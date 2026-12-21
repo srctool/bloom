@@ -168,7 +168,20 @@ croft.ready.then(async ({ theme }) => {
   const cache = new ThumbCache();
   // Croft's image cache (0.4.0): grid and carousel pictures it already has at the right size.
   const images = hostImages(croft);
-  const grid = new GridWindow(sidecar, thumbs, () => gallery.refresh(), cache, images);
+  // A video's thumbnail is asked of the sidecar (FFmpeg) only once the view's own grab of its first
+  // frame has failed; a webview that plays the file needs no FFmpeg (FR-4, #83).
+  const grabFailed = (id: string) => {
+    const frame = frames.get(id);
+    return frame !== undefined && frame.url === undefined;
+  };
+  const grid = new GridWindow(
+    sidecar,
+    thumbs,
+    () => gallery.refresh(),
+    cache,
+    images,
+    (item) => item.kind === "video" && !grabFailed(item.id),
+  );
   gallery.tiles = grid;
   // First frames and lengths of the videos on screen, a few at a time (Q6). The host's stream
   // address is asked for only for those.
@@ -181,11 +194,37 @@ croft.ready.then(async ({ theme }) => {
       }
     },
     grabFrame,
-    () => gallery.refresh(),
+    () => {
+      gallery.refresh();
+      askForFailedFrames();
+    },
+    undefined,
+    async (id) => {
+      try {
+        return ((await sidecar.call("bloom.info", { id })) as { durationMs?: number }).durationMs;
+      } catch {
+        return undefined;
+      }
+    },
   );
+  /** What the grid showed last, to ask again for the videos whose grab has since failed. */
+  let lastShown: ShownDetail | undefined;
+  const asked = new Set<string>();
+  const askForFailedFrames = () => {
+    if (!lastShown) return;
+    const now = lastShown.visible.flatMap((position) => {
+      const item = grid.item(position);
+      return item?.kind === "video" && grabFailed(item.id) && !asked.has(item.id) ? [item.id] : [];
+    });
+    if (now.length === 0) return;
+    for (const id of now) asked.add(id);
+    const { visible, margin, size } = lastShown;
+    grid.show(visible, margin, size).catch((error: unknown) => console.error(error));
+  };
   gallery.frames = frames;
   gallery.addEventListener("bloom-shown", (event) => {
     const { visible, margin, size } = (event as CustomEvent<ShownDetail>).detail;
+    lastShown = (event as CustomEvent<ShownDetail>).detail;
     frames.want(
       visible.flatMap((position) => {
         const item = grid.item(position);

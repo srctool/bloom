@@ -15,6 +15,7 @@ pub mod play;
 pub mod sha256;
 pub mod sort;
 pub mod thumbs;
+pub mod video;
 pub mod walk;
 
 /// The plugin API version range this sprout is built against (`api` in `sprout.toml`).

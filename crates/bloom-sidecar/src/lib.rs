@@ -204,7 +204,7 @@ async fn call(
         "bloom.info" => {
             let params: InfoParams = read(args)?;
             let item = state.gallery.item(&ItemId::from(params.id))?;
-            reply(info::read(item).await?)
+            reply(info::read(&ctx, &state.processes, item).await?)
         }
         "bloom.play" => {
             let params: PlayParams = read(args)?;
