@@ -47,15 +47,28 @@ test("FR-7 the folders list hears filters and ignores other payloads", async () 
 });
 
 test("FR-7 an empty result says whether a filter is why", () => {
-  const nothing = "No images or videos in this folder.";
+  const nothing = "No images, videos or audio in this folder.";
   assert.equal(emptyMessage({ filter: "all", nameFilter: "" }), nothing);
   assert.equal(emptyMessage({ filter: "videos", nameFilter: "" }), "Nothing matches the filter.");
   assert.equal(emptyMessage({ filter: "all", nameFilter: "x" }), "Nothing matches the filter.");
 });
 
+test("FR-18 the folders list and the layouts hear the Audio filter", async () => {
+  const host = fakeHost();
+  const heard: unknown[] = [];
+  await onFilter(host, (query) => heard.push(query));
+  host.publish(FILTER_TOPIC, { filter: "audio", nameFilter: "x" });
+  assert.deepEqual(heard, [{ filter: "audio", nameFilter: "x" }]);
+  assert.equal(emptyMessage({ filter: "audio", nameFilter: "" }), "Nothing matches the filter.");
+});
+
 test("FR-8 the carousel offers the grid's choices, one list for both", () => {
   assert.deepEqual(
     SHOWS.map(([value]) => value),
-    ["all", "images", "videos"],
+    ["all", "images", "videos", "audio"],
+  );
+  assert.deepEqual(
+    SHOWS.map(([, label]) => label),
+    ["All", "Images", "Videos", "Audio"],
   );
 });

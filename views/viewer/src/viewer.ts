@@ -8,9 +8,14 @@
  */
 import {
   advanceAfterEnd,
+  audioOf,
+  type Change,
+  type Cue,
   cannotShow,
   centreFor,
+  cuesAt,
   EVERYTHING,
+  type FfmpegGet,
   type FilterEvent,
   fitted,
   Glider,
@@ -18,18 +23,32 @@ import {
   keptByControl,
   loadingLabel,
   type Media,
+  MsePlayer,
+  nextId,
+  nextSubtitle,
   type Played,
+  type PlayState,
   panned,
+  parseVtt,
+  plays,
   type Range,
+  runs,
   SHOWS,
+  type StreamHost,
   type StripEntry,
   startsPan,
+  steppedDown,
+  subtitleOf,
+  type TrackChoice,
+  type Tracks,
   togglePlay,
   waitingForImage,
+  webviewPlatform,
   type Zoom,
   zoomed,
 } from "@srctool/bloom-shared";
 import { css, html, LitElement, nothing, type PropertyValues } from "lit";
+import { ifDefined } from "lit/directives/if-defined.js";
 import { repeat } from "lit/directives/repeat.js";
 import "./controls.js";
 import "./info.js";
@@ -41,6 +60,12 @@ import {
   SIDEBAR,
   toolbarStyles,
 } from "@srctool/bloom-shared/toolbar";
+
+/** What the viewer asks of the carousel for tracks and subtitles. */
+export interface TracksHost {
+  choose(choice: TrackChoice): Promise<Change>;
+  subtitles(track: number): Promise<string>;
+}
 
 /** Loading longer than this shows a spinner over the last image. */
 const SLOW_MS = 300;
@@ -89,6 +114,12 @@ export class BloomViewer extends LitElement {
     speed: { state: true },
     query: { attribute: false },
     played: { state: true },
+    streams: { attribute: false },
+    ffmpeg: { attribute: false },
+    quality: { state: true },
+    tracksHost: { attribute: false },
+    cues: { state: true },
+    caption: { state: true },
     player: { state: true },
     fullscreen: { type: Boolean },
   };
@@ -185,6 +216,65 @@ export class BloomViewer extends LitElement {
       height: 100%;
       object-fit: contain;
     }
+    .art {
+      position: absolute;
+      inset: 0 0 72px;
+      display: grid;
+      place-content: center;
+      justify-items: center;
+      gap: 16px;
+    }
+    .art img {
+      position: static;
+      max-width: min(70%, 420px);
+      max-height: 55vh;
+      min-width: 240px;
+      border-radius: 8px;
+      object-fit: contain;
+      image-rendering: auto;
+    }
+    .art .note {
+      font-size: 96px;
+      opacity: 0.5;
+    }
+    .art .title {
+      max-width: 80%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      opacity: 0.8;
+    }
+    .stage .art + video {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      opacity: 0;
+    }
+    .captions {
+      position: absolute;
+      left: 50%;
+      bottom: 64px;
+      z-index: 2;
+      width: min(80%, 900px);
+      translate: -50% 0;
+      text-align: center;
+      pointer-events: none;
+    }
+    .captions p {
+      display: block;
+      margin: 2px 0;
+      white-space: pre-line;
+    }
+    .captions span {
+      padding: 1px 8px;
+      border-radius: 4px;
+      background: rgb(0 0 0 / 0.72);
+      color: #fff;
+      font-size: clamp(14px, 2.2vw, 26px);
+      line-height: 1.5;
+      -webkit-box-decoration-break: clone;
+      box-decoration-break: clone;
+    }
     bloom-controls {
       position: absolute;
       left: 50%;
@@ -200,6 +290,29 @@ export class BloomViewer extends LitElement {
       place-content: center;
       padding: 24px;
       text-align: center;
+    }
+    .card {
+      display: grid;
+      gap: 12px;
+      justify-items: center;
+      max-width: 36em;
+    }
+    .card progress {
+      width: 16em;
+      accent-color: var(--camo-color-primary, AccentColor);
+    }
+    .card button {
+      padding: 6px 16px;
+      border: 1px solid var(--camo-color-outline-variant, ButtonBorder);
+      border-radius: var(--camo-shape-full, 999px);
+      background: var(--camo-color-primary-container, ButtonFace);
+      color: var(--camo-color-on-primary-container, ButtonText);
+      font: inherit;
+      cursor: pointer;
+    }
+    .card .why {
+      color: var(--camo-color-on-surface-variant, GrayText);
+      font-size: var(--camo-type-label-medium-size, 12px);
     }
     .spinner {
       position: absolute;
@@ -321,6 +434,17 @@ export class BloomViewer extends LitElement {
   /** The `<video>` on screen, which the control bar drives. */
   declare private player: HTMLVideoElement | undefined;
   declare fullscreen: boolean;
+  /** The host's streams, to play a converted video (FR-16); without it one can't be played. */
+  declare streams: StreamHost | undefined;
+  /** Gets FFmpeg for a video that needs it (B9); without it the file's own message shows. */
+  declare ffmpeg: FfmpegGet | undefined;
+  /** Applies a track choice and gets subtitles as text (FR-19); without it there is no menu. */
+  declare tracksHost: TracksHost | undefined;
+  /** The cues of the chosen text subtitle, and what is on screen now. */
+  declare private cues: Cue[];
+  declare private caption: string[];
+  /** The quality the converted video is at, for the control bar's chip. */
+  declare private quality: string | undefined;
   /** The video on screen, once the player knows its size and length. */
   declare private played: (Played & { url: string }) | undefined;
 
@@ -365,6 +489,12 @@ export class BloomViewer extends LitElement {
     this.query = EVERYTHING;
     this.fullscreen = false;
     this.played = undefined;
+    this.streams = undefined;
+    this.ffmpeg = undefined;
+    this.quality = undefined;
+    this.tracksHost = undefined;
+    this.cues = [];
+    this.caption = [];
     this.addEventListener("keydown", (event) => this.#keydown(event));
   }
 
@@ -381,9 +511,14 @@ export class BloomViewer extends LitElement {
   }
 
   override updated(changed: PropertyValues) {
-    if (this.item?.kind !== "video") this.#continue = false;
+    if (!plays(this.item?.kind)) this.#continue = false;
     const player = this.#video ?? undefined;
     if (player !== this.player) this.player = player;
+    this.#attach(player);
+    if (changed.has("media") || changed.has("tracksHost")) this.#loadCaptions();
+    if (changed.has("media") && this.media && "needsFfmpeg" in this.media) {
+      this.ffmpeg?.need().catch(() => {});
+    }
     // A step glides; a changed total (a filter, files found) jumps, so it never chases a moving end.
     if (changed.has("position") || changed.has("total")) this.#follow(!changed.has("position"));
     if (changed.has("played") || changed.has("item") || changed.has("media")) {
@@ -391,6 +526,88 @@ export class BloomViewer extends LitElement {
       const played = this.played && this.played.url === this.#url ? this.played : undefined;
       this.#emit("bloom-played", played);
     }
+  }
+
+  /** The tracks and choice of the video on screen (FR-19). */
+  get #tracks(): { tracks: Tracks; choice: TrackChoice } | undefined {
+    const { media } = this;
+    if (!media || "error" in media) return undefined;
+    const tracks = "stream" in media ? media.stream.tracks : media.tracks;
+    return tracks ? { tracks, choice: media.choice ?? {} } : undefined;
+  }
+
+  /** The text track last fetched for the shown video: `item:track`. */
+  #captionsFor: string | undefined;
+
+  /** Fetches the chosen text subtitle; a picture one is already in the video, none is no captions. */
+  #loadCaptions() {
+    const shown = this.#tracks;
+    const track = shown && subtitleOf(shown.tracks, shown.choice);
+    const key =
+      track && !track.image && this.item
+        ? `${this.item.section ?? ""}/${this.item.name}:${track.id}`
+        : undefined;
+    if (key === this.#captionsFor) return;
+    this.#captionsFor = key;
+    this.cues = [];
+    this.caption = [];
+    if (!key || !track || !this.tracksHost) return;
+    this.tracksHost
+      .subtitles(track.id)
+      .then((vtt) => {
+        if (key !== this.#captionsFor) return;
+        this.cues = parseVtt(vtt);
+        this.#tick();
+      })
+      .catch((error) => {
+        if (key !== this.#captionsFor) return;
+        this.notice = "The subtitles can't be read.";
+        console.error(error);
+      });
+  }
+
+  /** What is on screen at the video's time. */
+  #tick = () => {
+    const at = this.player?.currentTime ?? 0;
+    const now = cuesAt(this.cues, at);
+    if (now.join("\n") !== this.caption.join("\n")) this.caption = now;
+  };
+
+  /** Where the video was when its play was asked for again, to go back to once it has loaded. */
+  #restoreAt: number | undefined;
+
+  /** The menu or the A and S keys chose tracks (B8). */
+  async #choose(choice: TrackChoice) {
+    const host = this.tracksHost;
+    if (!host) return;
+    const at = this.player?.currentTime ?? 0;
+    try {
+      const change = await host.choose(choice);
+      if (change === "restream") this.#mse?.player?.resume();
+      else if (change === "replay") this.#restoreAt = at;
+    } catch (error) {
+      console.error(error);
+      this.notice = "That track can't be played.";
+    }
+  }
+
+  /** `A`: the next audio track; `S`: the next subtitles, then off. */
+  #cycle(kind: "audio" | "subtitle") {
+    const shown = this.#tracks;
+    if (!shown) return false;
+    const { tracks, choice } = shown;
+    if (kind === "audio") {
+      const next = nextId(
+        tracks.audio.map((track) => track.id),
+        audioOf(tracks, choice),
+      );
+      if (tracks.audio.length < 2 || next === undefined) return false;
+      this.#choose({ audio: next }).catch(() => {});
+    } else {
+      if (tracks.subtitles.length === 0) return false;
+      this.#choose({ subtitle: nextSubtitle(tracks, choice.subtitle) }).catch(() => {});
+    }
+    return true;
   }
 
   /** The strip's glide: it keeps the shown item in the middle, as Finder's does (#92). */
@@ -428,6 +645,9 @@ export class BloomViewer extends LitElement {
     this.#resize.disconnect();
     clearTimeout(this.#timer);
     this.#glider.stop();
+    this.#mse?.player?.stop();
+    this.#mse?.off();
+    this.#mse = undefined;
     super.disconnectedCallback();
   }
 
@@ -435,9 +655,56 @@ export class BloomViewer extends LitElement {
     if (changed.has("item") || changed.has("media")) this.#load();
   }
 
+  /** Names what is shown: an address, or for a converted video its stream. */
   get #url(): string | undefined {
     const { item, media } = this;
-    return item && item.kind !== "audio" && media && "url" in media ? media.url : undefined;
+    if (!item || !media) return undefined;
+    if ("stream" in media) return `stream:${media.stream.playId}:${media.stream.streamId}`;
+    return "url" in media ? media.url : undefined;
+  }
+
+  /** What feeds the `<video>` of a converted video, and what listens to its play's state. */
+  #mse: { key: string; player: MsePlayer | undefined; off: () => void } | undefined;
+
+  /**
+   * Gives a converted video's `<video>` its Media Source player, and takes it away again when
+   * another file is shown. A webview that can't play it ends in the error state (FR-16).
+   */
+  #attach(video: HTMLVideoElement | undefined) {
+    const { media } = this;
+    const key = media && "stream" in media ? this.#url : undefined;
+    if (this.#mse?.key === key) return;
+    this.#mse?.player?.stop();
+    this.#mse?.off();
+    this.#mse = undefined;
+    this.quality = undefined;
+    if (key === undefined || !media || !("stream" in media)) return;
+    const { stream } = media;
+    const { streams } = this;
+    if (!video || !streams) {
+      // The `<video>` is only there once it has rendered: try again with the next update.
+      if (!video) return;
+      this.#failed();
+      return;
+    }
+    const player = new MsePlayer(video, stream, streams, webviewPlatform(), (reason) => {
+      console.error(reason);
+      this.#failed();
+    });
+    let last: PlayState | undefined;
+    const off = streams.states((state) => {
+      if (state.playId !== stream.playId) return;
+      if (state.state === "failed") {
+        this.#failed();
+        return;
+      }
+      // A transcode that stepped down ended its stream on purpose: ask again from where it is.
+      if (steppedDown(last, state)) player.resume();
+      last = state;
+      this.quality = state.quality;
+    });
+    this.#mse = { key, player, off };
+    player.start();
   }
 
   /** The new image replaces the old one only once it has arrived, so stepping doesn't flash. */
@@ -457,7 +724,7 @@ export class BloomViewer extends LitElement {
       return;
     }
     this.#waiting();
-    if (item?.kind === "video") {
+    if (plays(item?.kind)) {
       this.picture = undefined;
       return;
     }
@@ -517,6 +784,36 @@ export class BloomViewer extends LitElement {
 
   get #zoom(): Zoom | undefined {
     return this.picture && (this.view ?? fitted(this.picture, this.#box));
+  }
+
+  /** The pages of a multi-page picture (a TIFF), and the one shown. */
+  get #pages(): { pages: number; page: number } | undefined {
+    const { media } = this;
+    if (!media || !("url" in media) || media.pages === undefined) return undefined;
+    return { pages: media.pages, page: media.page ?? 0 };
+  }
+
+  #pageChooser() {
+    const at = this.#pages;
+    if (!at) return nothing;
+    const go = (page: number) => this.#emit("bloom-page", page);
+    return html`<div class="group" role="group" aria-label="Page">
+      <button
+        aria-label="Previous page"
+        ?disabled=${at.page <= 0}
+        @click=${() => go(at.page - 1)}
+      >
+        ‹
+      </button>
+      <span class="pages" role="status">Page ${at.page + 1} of ${at.pages}</span>
+      <button
+        aria-label="Next page"
+        ?disabled=${at.page >= at.pages - 1}
+        @click=${() => go(at.page + 1)}
+      >
+        ›
+      </button>
+    </div>`;
   }
 
   /** Croft's picture is the reduced one, so looking closer needs the original (#76). */
@@ -582,7 +879,11 @@ export class BloomViewer extends LitElement {
     else if (event.key === "0") this.view = undefined;
     else if (event.key === "1") this.#zoomTo(1);
     else if (event.key.toLowerCase() === "f") this.#fullScreen();
-    else return;
+    else if (video && event.key.toLowerCase() === "a" && this.#cycle("audio")) {
+      // handled
+    } else if (video && event.key.toLowerCase() === "s" && this.#cycle("subtitle")) {
+      // handled
+    } else return;
     event.preventDefault();
   }
 
@@ -634,11 +935,11 @@ export class BloomViewer extends LitElement {
     togglePlay(video);
   }
 
-  #player(url: string, name: string) {
+  #player(url: string, name: string, direct: boolean) {
     // Not keyed by the address: the same element takes the next video, so a picture-in-picture
     // window keeps playing across the step (#96).
     return html`<video
-        src=${url}
+        src=${ifDefined(direct ? url : undefined)}
         aria-label=${name}
         playsinline
         preload="auto"
@@ -647,18 +948,26 @@ export class BloomViewer extends LitElement {
         .playbackRate=${this.speed}
         @loadedmetadata=${(event: Event) => {
           const video = event.target as HTMLVideoElement;
-          if (cannotShow(video)) {
+          // A sound has no picture to show, so a missing size is only a fault for a video.
+          if (this.item?.kind === "video" && cannotShow(video)) {
             this.#failed();
             return;
           }
           const { videoWidth: width, videoHeight: height, duration } = video;
           this.played = { url, width, height, durationMs: duration * 1000 };
+          // A new play for another track starts again where the old one was (FR-19).
+          if (this.#restoreAt !== undefined) {
+            video.currentTime = this.#restoreAt;
+            this.#restoreAt = undefined;
+          }
         }}
         @click=${(event: Event) => togglePlay(event.target as HTMLVideoElement)}
         @loadeddata=${(event: Event) => {
           this.#arrived();
           this.#resume(event.target as HTMLVideoElement);
         }}
+        @timeupdate=${this.#tick}
+        @seeked=${this.#tick}
         @ended=${() => this.#ended()}
         @canplay=${this.#arrived}
         @playing=${this.#arrived}
@@ -692,26 +1001,110 @@ export class BloomViewer extends LitElement {
       />`;
     }
     if (!item) return nothing;
+    if (media && "error" in media && media.needsFfmpeg && this.ffmpeg) {
+      const card = this.#ffmpegCard(item.name, media.error);
+      if (card) return card;
+    }
     if (media && "error" in media) {
       return html`<div class="message">Couldn't show ${item.name}.<br />${media.error}</div>`;
     }
     if (this.broken) {
-      const what = item.kind === "video" ? "play" : "show";
+      const what = plays(item.kind) ? "play" : "show";
       return html`<div class="message">Couldn't ${what} ${item.name}.</div>`;
     }
     const url = this.#url;
-    if (item.kind === "video") return url ? this.#player(url, item.name) : nothing;
+    if (item.kind === "video") {
+      return url ? this.#player(url, item.name, !(media && "stream" in media)) : nothing;
+    }
     if (item.kind === "audio") {
-      return html`<div class="message">Bloom can't play ${item.name} yet.</div>`;
+      // The cover or waveform stands where the picture would, the `<video>` that plays the
+      // sound has none to show, and the same control bar drives it (FR-18, UI B7).
+      return url
+        ? html`<div class="art" @click=${() => this.#video && togglePlay(this.#video)}>
+            ${
+              this.thumb
+                ? html`<img src=${this.thumb} alt="" draggable="false" />`
+                : html`<div class="note" aria-hidden="true">♪</div>`
+            }
+            <div class="title">${item.name}</div>
+          </div>${this.#player(url, item.name, !(media && "stream" in media))}`
+        : nothing;
     }
     return nothing;
   }
 
+  /**
+   * The Get FFmpeg card for a file that needs FFmpeg (UI B4, B9): the offer, the download's
+   * progress, or what went wrong with a Retry. Nothing once FFmpeg is there (the file is tried
+   * again) or when there is no card to show.
+   */
+  #ffmpegCard(name: string, why: string) {
+    const ffmpeg = this.ffmpeg;
+    const card = ffmpeg?.card;
+    if (!ffmpeg || !card) return undefined;
+    const get = () => {
+      ffmpeg.get().catch(() => {});
+    };
+    switch (card.kind) {
+      case "offer":
+        return html`<div class="message"><div class="card">
+          <div>This format needs FFmpeg.</div>
+          <div class="why">${name}</div>
+          <button @click=${get}>Get FFmpeg</button>
+        </div></div>`;
+      case "unavailable":
+        return html`<div class="message"><div class="card">
+          <div>This format needs FFmpeg.</div>
+          <div class="why">Bloom has no FFmpeg to download for this computer. ${why}</div>
+        </div></div>`;
+      case "running":
+        return html`<div class="message"><div class="card">
+          <div>${card.text}</div>
+          <progress
+            aria-label="Getting FFmpeg"
+            max="1"
+            value=${card.fraction ?? nothing}
+          ></progress>
+        </div></div>`;
+      case "failed":
+        return html`<div class="message"><div class="card">
+          <div>Couldn't get FFmpeg.</div>
+          <div class="why">${card.message}</div>
+          <button @click=${get}>Retry</button>
+        </div></div>`;
+      default:
+        return undefined;
+    }
+  }
+
+  /** The chosen text subtitle, drawn over the lower part of the picture (FR-19). */
+  #captions() {
+    if (this.caption.length === 0 || !plays(this.item?.kind)) return nothing;
+    return html`<div class="captions" aria-live="off">
+      ${this.caption.map(
+        (text) =>
+          html`<p>${runs(text).map(
+            (run) =>
+              html`<span
+                style="${run.italic ? "font-style:italic;" : ""}${run.bold ? "font-weight:700;" : ""}${run.underline ? "text-decoration:underline;" : ""}"
+                >${run.text}</span
+              >`,
+          )}</p>`,
+      )}
+    </div>`;
+  }
+
   /** The single control bar over the video's lower edge (FR-9). */
   #controls() {
-    if (this.item?.kind !== "video" || !this.#url) return nothing;
+    if (!plays(this.item?.kind) || !this.#url) return nothing;
     return html`<bloom-controls
       .video=${this.player}
+      .quality=${this.quality}
+      .tracks=${this.#tracks?.tracks}
+      .choice=${this.#tracks?.choice}
+      @bloom-tracks=${(event: CustomEvent<TrackChoice>) => {
+        this.#choose(event.detail).catch(() => {});
+      }}
       .loop=${this.loop}
       .speed=${this.speed}
       .full=${this.fullscreen}
@@ -767,6 +1160,7 @@ export class BloomViewer extends LitElement {
           </button>
         </div>
         <span class="notice" role="status">${this.notice}</span>
+        ${this.#pageChooser()}
         <div class="group" role="group" aria-label="Show">
           ${SHOWS.map(
             ([value, label]) =>
@@ -814,6 +1208,7 @@ export class BloomViewer extends LitElement {
       >
         ${this.#picture()}
         ${this.slow ? html`<div class="spinner" role="progressbar" aria-label="Loading"></div>` : nothing}
+        ${this.#captions()}
         ${this.#controls()}
         <div class="side previous">
         <button

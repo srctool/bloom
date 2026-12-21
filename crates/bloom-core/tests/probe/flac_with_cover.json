@@ -1,0 +1,43 @@
+{
+  "streams": [
+    {
+      "index": 0,
+      "codec_name": "flac",
+      "codec_long_name": "flac",
+      "codec_type": "audio",
+      "sample_fmt": "fltp",
+      "sample_rate": "44100",
+      "channels": 2,
+      "disposition": {
+        "default": 1,
+        "attached_pic": 0
+      }
+    },
+    {
+      "index": 1,
+      "codec_name": "mjpeg",
+      "codec_long_name": "mjpeg",
+      "profile": null,
+      "codec_type": "video",
+      "width": 600,
+      "height": 600,
+      "coded_width": 600,
+      "coded_height": 600,
+      "pix_fmt": "yuvj444p",
+      "level": -99,
+      "r_frame_rate": "24/1",
+      "avg_frame_rate": "24/1",
+      "disposition": {
+        "default": 0,
+        "attached_pic": 1
+      }
+    }
+  ],
+  "format": {
+    "filename": "fixture",
+    "nb_streams": 2,
+    "format_name": "flac",
+    "duration": "215.300000",
+    "size": "1048576"
+  }
+}

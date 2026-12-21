@@ -261,6 +261,25 @@
         }
       }
     },
+    "ImageParams": {
+      "type": "object",
+      "required": ["id"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "maxSize": { "type": "integer", "minimum": 16, "maximum": 2560 },
+        "page": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "ImageResult": {
+      "type": "object",
+      "required": ["url", "pages"],
+      "additionalProperties": false,
+      "properties": {
+        "url": { "type": "string", "minLength": 1 },
+        "pages": { "type": "integer", "minimum": 1 }
+      }
+    },
     "InfoParams": {
       "type": "object",
       "required": ["id"],
@@ -413,6 +432,295 @@
           "required": ["error"]
         }
       ]
+    },
+    "PlayCaps": {
+      "description": "What the viewer's webview can do, as media types with their codecs, e.g. `video/mp4; codecs=\"avc1.640028\"`: `mime` are the ones an element plays (`canPlayType`), `mse` the ones a SourceBuffer takes (`MediaSource.isTypeSupported`).",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mime": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "mse": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "PlayParams": {
+      "type": "object",
+      "required": ["id", "caps"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "caps": {
+          "$ref": "#/definitions/PlayCaps"
+        },
+        "at": {
+          "description": "Where to start, in seconds. The direct plan doesn't use it; a remux starts there.",
+          "type": "number",
+          "minimum": 0
+        },
+        "audioTrack": {
+          "description": "The `id` of an audio track. The direct plan doesn't use it.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "subtitle": {
+          "description": "The `id` of a subtitle track. The direct plan doesn't use it.",
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "AudioTrack": {
+      "type": "object",
+      "required": ["id", "codec", "default"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "The stream's index in the file.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "codec": { "type": "string" },
+        "language": { "type": "string" },
+        "title": { "type": "string" },
+        "channels": { "type": "integer", "minimum": 1 },
+        "default": { "type": "boolean" }
+      }
+    },
+    "SubtitleTrack": {
+      "type": "object",
+      "required": ["id", "codec", "image"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "The stream's index in the file.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "codec": { "type": "string" },
+        "language": { "type": "string" },
+        "title": { "type": "string" },
+        "image": {
+          "description": "A picture (PGS, VobSub): burned in, not shown as text.",
+          "type": "boolean"
+        }
+      }
+    },
+    "TracksParams": {
+      "type": "object",
+      "required": ["playId"],
+      "additionalProperties": false,
+      "properties": {
+        "playId": { "type": "string", "minLength": 1 },
+        "audioTrack": { "type": "integer", "minimum": 0 },
+        "subtitle": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "TracksResult": {
+      "description": "FFmpeg has stopped; the next stream is the player's `bloom.play.seek`, which starts it with the new tracks.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "streamId": { "type": "string", "minLength": 1 }
+      }
+    },
+    "SubtitlesParams": {
+      "type": "object",
+      "required": ["id", "track"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "track": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "SubtitlesResult": {
+      "type": "object",
+      "required": ["vtt"],
+      "additionalProperties": false,
+      "properties": {
+        "vtt": { "type": "string" }
+      }
+    },
+    "SeekParams": {
+      "type": "object",
+      "required": ["playId", "at"],
+      "additionalProperties": false,
+      "properties": {
+        "playId": { "type": "string", "minLength": 1 },
+        "at": {
+          "description": "Seconds into the file.",
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "SeekResult": {
+      "type": "object",
+      "required": ["streamId"],
+      "additionalProperties": false,
+      "properties": {
+        "streamId": {
+          "description": "A new stream from that time; the old one is closed.",
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "StopParams": {
+      "type": "object",
+      "required": ["playId"],
+      "additionalProperties": false,
+      "properties": {
+        "playId": { "type": "string", "minLength": 1 }
+      }
+    },
+    "PlayState": {
+      "description": "Published as `bloom.play.state`. `starting` when FFmpeg is asked for, `playing` at the first bytes, `ended` when it finished, `failed` with `error` when it didn't. A play stopped or sought by the viewer reports nothing. A transcode carries `quality`. When the machine can't keep up, `starting` comes again after `playing` with the next lower `quality` (source, 1080p, 720p): the stream has ended on purpose, and the viewer asks `bloom.play.seek` for where it is, which starts FFmpeg again at that quality. At 720p `failed` follows with `bloom-transcode-too-slow`.",
+      "type": "object",
+      "required": ["playId", "state"],
+      "additionalProperties": false,
+      "properties": {
+        "playId": { "type": "string", "minLength": 1 },
+        "state": { "enum": ["starting", "playing", "stalled", "ended", "failed"] },
+        "quality": { "enum": ["source", "1080p", "720p"] },
+        "error": {
+          "type": "object",
+          "required": ["code", "message"],
+          "additionalProperties": false,
+          "properties": {
+            "code": { "enum": ["bloom-ffmpeg-failed", "bloom-transcode-too-slow"] },
+            "message": {
+              "description": "The last lines FFmpeg said, or why the machine is too slow.",
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "PlayResult": {
+      "type": "object",
+      "required": ["playId", "plan", "mime", "tracks"],
+      "additionalProperties": false,
+      "properties": {
+        "playId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "plan": {
+          "enum": ["direct", "remux", "transcode"]
+        },
+        "url": {
+          "description": "The host's streaming URL; present for the direct plan.",
+          "type": "string",
+          "minLength": 1
+        },
+        "streamId": {
+          "description": "The host stream a remux or transcode is written to, as fragmented MP4; present for those plans.",
+          "type": "string",
+          "minLength": 1
+        },
+        "mime": {
+          "description": "The container's type for a direct plan; for the others the type to give `addSourceBuffer`.",
+          "type": "string",
+          "minLength": 1
+        },
+        "durationMs": {
+          "description": "Left out when it isn't known (no ffprobe).",
+          "type": "integer",
+          "minimum": 0
+        },
+        "tracks": {
+          "type": "object",
+          "required": ["audio", "subtitles"],
+          "additionalProperties": false,
+          "properties": {
+            "audio": {
+              "type": "array",
+              "items": { "$ref": "#/definitions/AudioTrack" }
+            },
+            "subtitles": {
+              "type": "array",
+              "items": { "$ref": "#/definitions/SubtitleTrack" }
+            }
+          }
+        }
+      }
+    },
+    "FfmpegStatusParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "FfmpegStatus": {
+      "description": "Where the FFmpeg in use comes from. Found in this order: `setting` (the `ffmpegPath` setting, copied into Bloom's storage), `system` (on `PATH`), `downloaded` (Get FFmpeg, in storage). `hardware` names the hardware H.264 encoders that work on this machine (checked with a one-frame encode); `tooOld` is set when the version is below what Bloom's arguments need. `canGet` says whether Get FFmpeg has a pinned build for this OS and CPU; `getting` is the id of a download under way.",
+      "type": "object",
+      "required": ["found", "hardware"],
+      "additionalProperties": false,
+      "properties": {
+        "found": { "type": "boolean" },
+        "path": {
+          "description": "Where it runs from: a command name on `PATH`, or a path inside Bloom's storage.",
+          "type": "string"
+        },
+        "version": { "type": "string" },
+        "source": { "enum": ["system", "downloaded", "setting"] },
+        "hardware": { "type": "array", "items": { "type": "string" } },
+        "tooOld": { "type": "boolean" },
+        "canGet": { "type": "boolean" },
+        "getting": { "type": "string", "minLength": 1 }
+      }
+    },
+    "FfmpegGetParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "FfmpegGetResult": {
+      "description": "The download runs in the background; `bloom.ffmpeg.progress` follows `jobId`. Fails with `bloom-ffmpeg-failed` when no build is pinned for this machine.",
+      "type": "object",
+      "required": ["jobId"],
+      "additionalProperties": false,
+      "properties": {
+        "jobId": { "type": "string", "minLength": 1 }
+      }
+    },
+    "FfmpegRemoveParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "FfmpegRemoveResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "FfmpegProgress": {
+      "description": "Published as `bloom.ffmpeg.progress` (topic `srctool.bloom.ffmpeg.progress`). `done` and `total` are bytes of the download; `total` is 0 until the size is known. `state` is `running` while it downloads, then `verifying` and `unpacking`, then `done` once FFmpeg is in place, or `failed` with `error`: a checksum that didn't match, a download that broke, or an archive that couldn't be unpacked.",
+      "type": "object",
+      "required": ["jobId", "done", "total", "state"],
+      "additionalProperties": false,
+      "properties": {
+        "jobId": { "type": "string", "minLength": 1 },
+        "done": { "type": "integer", "minimum": 0 },
+        "total": { "type": "integer", "minimum": 0 },
+        "state": { "enum": ["running", "verifying", "unpacking", "done", "failed"] },
+        "error": {
+          "type": "object",
+          "required": ["code", "message"],
+          "additionalProperties": false,
+          "properties": {
+            "code": { "const": "bloom-ffmpeg-failed" },
+            "message": { "type": "string" }
+          }
+        }
+      }
     }
   }
 }

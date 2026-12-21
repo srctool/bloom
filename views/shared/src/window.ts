@@ -43,13 +43,18 @@ export class GridWindow {
     cache: ThumbCache = new ThumbCache(),
     /** Croft's image cache: a picture it already has at grid size needs no thumbnail from us. */
     images?: HostImages,
+    /** Items the sidecar isn't asked for yet: a video waits for the view's own frame (FR-4). */
+    defer?: (item: Item) => boolean,
   ) {
+    this.#defer = defer;
     this.#images = images;
     this.#cache = cache;
     this.#sidecar = sidecar;
     this.#thumbs = thumbs;
     this.#changed = changed;
   }
+
+  #defer: ((item: Item) => boolean) | undefined;
 
   open(indexId: string): void {
     if (indexId === this.#indexId) return;
@@ -119,7 +124,8 @@ export class GridWindow {
     const missing: Item[] = [];
     for (const position of wanted) {
       const item = this.fresh(position);
-      if (item !== undefined && this.#cache.fresh(item.id, size) === undefined) missing.push(item);
+      if (item === undefined || this.#cache.fresh(item.id, size) !== undefined) continue;
+      if (!this.#defer?.(item)) missing.push(item);
     }
     const ids = (await this.#fromHost(indexId, missing, size, turn)).map((item) => item.id);
     if (turn !== this.#turn) return;

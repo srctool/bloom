@@ -2,7 +2,7 @@
 id = "srctool.bloom"
 name = "Bloom"
 version = "0.2.0"
-api = "^0.5"
+api = "^0.6"
 license = "MPL-2.0"
 icon = "icon.svg"
 
@@ -20,7 +20,9 @@ memory = { views = "100MB", sidecar = "60MB" }
 # Writing the project is for Rename and Move to Trash only, both through the host (NFR-6); the
 # clipboard is written by Copy Path. `direct` lets the sidecar walk and decode the files where
 # they are (ADR-64).
-permissions = { fs = { read = ["project"], write = ["project"], direct = ["project"] }, clipboard = ["write"] }
+# `system.open` is Open in default app, the way out for a file Bloom can't play (AC-12); Croft asks
+# for it at run time.
+permissions = { fs = { read = ["project"], write = ["project"], direct = ["project"] }, clipboard = ["write"], system = { open = true } }
 
 [[parts]]
 id = "viewer"
@@ -34,7 +36,9 @@ permissions = { ui = { pictureInPicture = true } }
 [[parts]]
 id = "formats"            # any format through FFmpeg (BL-5)
 memory = { sidecar = "40MB" }
-permissions = { process = ["ffmpeg", "ffprobe"], network = ["github.com", "objects.githubusercontent.com"] }
+# `storage` lets the host run the FFmpeg that Get FFmpeg (or a file chosen in Settings) put into the
+# sprout's own storage, as `bin/ffmpeg`: no absolute path, and nothing outside storage (Croft 0.6).
+permissions = { process = ["ffmpeg", "ffprobe", "storage"], network = ["github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"] }
 
 [[contributes.views]]
 id = "gallery"
@@ -102,16 +106,77 @@ part = "viewer"
 title = "Bloom: File Address"
 
 [[contributes.commands]]
+id = "bloom.image"
+part = "viewer"
+title = "Bloom: Decoded Image"
+
+[[contributes.commands]]
 id = "bloom.info"
 part = "viewer"
 title = "Bloom: File Information"
+
+[[contributes.commands]]
+id = "bloom.play"
+part = "viewer"
+title = "Bloom: Play"
+
+[[contributes.commands]]
+id = "bloom.play.seek"
+part = "viewer"
+title = "Bloom: Seek"
+
+[[contributes.commands]]
+id = "bloom.play.stop"
+part = "viewer"
+title = "Bloom: Stop"
+
+[[contributes.commands]]
+id = "bloom.play.tracks"
+part = "viewer"
+title = "Bloom: Audio Track and Subtitles"
+
+[[contributes.commands]]
+id = "bloom.subtitles"
+part = "viewer"
+title = "Bloom: Subtitles as Text"
+
+[[contributes.commands]]
+id = "bloom.ffmpeg.status"
+part = "viewer"
+title = "Bloom: FFmpeg Status"
+
+[[contributes.commands]]
+id = "bloom.ffmpeg.get"
+part = "formats"
+title = "Get FFmpeg"
+
+[[contributes.commands]]
+id = "bloom.ffmpeg.remove"
+part = "formats"
+title = "Remove FFmpeg"
+
+# Settings › Sprout options (FR-17). Progress doesn't fit a button, so the percentage is on the
+# viewer's card (B9). There is no `status` text: a sprout can read a setting but not write one.
+[[contributes.settings]]
+kind = "button"
+id = "ffmpegGet"
+part = "formats"
+label = "Get FFmpeg"
+command = "bloom.ffmpeg.get"
+
+[[contributes.settings]]
+kind = "button"
+id = "ffmpegRemove"
+part = "formats"
+label = "Remove FFmpeg"
+command = "bloom.ffmpeg.remove"
 
 [[contributes.openers]]
 id = "media"
 part = "gallery"
 view = "gallery"
 access = "read"
-files = ["image/*", "video/*", "audio/*", "*.heic", "*.cr2", "*.cr3", "*.nef", "*.arw", "*.dng", "*.psd", "*.jxl", "*.exr", "*.mkv", "*.avi", "*.flac", "*.opus"]
+files = ["image/*", "video/*", "audio/*", "*.heic", "*.heif", "*.tif*", "*.raf", "*.orf", "*.hdr", "*.tga", "*.cr2", "*.cr3", "*.nef", "*.arw", "*.dng", "*.psd", "*.jxl", "*.exr", "*.mkv", "*.avi", "*.flac", "*.opus", "*.wma", "*.ape", "*.aiff", "*.aif", "*.wv"]
 
 [[contributes.systemActions]]
 id = "openInBloom"

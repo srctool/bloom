@@ -20,16 +20,35 @@ thiserror = "2.0.17"
 # the exception is in deny.toml).
 unicode-normalization = "0.1.26"
 # Decoding and resizing, only the formats thumbnails need (MIT OR Apache-2.0).
-image = { version = "0.25.10", default-features = false, features = ["bmp", "gif", "ico", "jpeg", "png", "tga", "tiff", "webp"] }
+image = { version = "0.25.10", default-features = false, features = ["bmp", "exr", "gif", "hdr", "ico", "jpeg", "png", "tga", "tiff", "webp"] }
 # JPEG decoding at 1/2, 1/4 or 1/8 scale, which `image` can't do; it keeps huge photos small
 # in memory (MIT OR Apache-2.0).
 jpeg-decoder = { version = "0.3.2", default-features = false }
 # Lossy WebP; `image` only writes lossless (MIT OR Apache-2.0; libwebp is BSD-3-Clause).
 webp = { version = "0.3.1", default-features = false }
+# TIFF pages, which `image` doesn't expose: the same crate it decodes with (MIT).
+tiff = { version = "0.11.3", default-features = false }
+# HEIC and HEIF stills, with its own HEVC decoder, no C (MIT OR Apache-2.0 OR Zlib; used under MIT).
+zune-heic = { version = "0.5.1", default-features = false, features = ["std"] }
+# JPEG XL, no C and no colour-management library (MIT OR Apache-2.0).
+jxl-oxide = { version = "0.12.6", default-features = false }
+# Photoshop's flattened composite (MIT OR Apache-2.0).
+psd = "0.3.5"
 # Stable cache keys (MIT OR Apache-2.0).
 sha2 = "0.10.9"
+# Unpacking a downloaded FFmpeg (FR-17): `.zip` with deflate only, no other codecs (MIT).
+zip = { version = "2", default-features = false, features = ["deflate"] }
+# `.tar.gz` builds: tar (MIT OR Apache-2.0) over flate2's pure-Rust backend (MIT OR Apache-2.0).
+tar = { version = "0.4", default-features = false }
+# `.tar.xz` builds: a pure-Rust xz decoder (MIT).
+lzma-rs = "0.3"
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+# Reading `ffprobe -print_format json` (MIT OR Apache-2.0).
+serde_json = "1.0"
 
 [dev-dependencies]
+# Makes the JPEG XL files the tests decode (MIT OR Apache-2.0 OR Zlib; used under MIT).
+zune-jpegxl = "0.5.4"
 # Temporary folders for tests and benchmarks (MIT OR Apache-2.0).
 tempfile = "3.23.0"
 

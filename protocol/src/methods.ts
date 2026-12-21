@@ -101,6 +101,94 @@ export interface MediaParams {
 export interface MediaResult {
   url: string;
 }
+/** `bloom.image`: a picture the webview can't show, decoded by Bloom (FR-20). */
+export interface ImageParams {
+  id: string;
+  /** The longer side wanted; at most 2560. */
+  maxSize?: number;
+  /** The page of a multi-page TIFF, from 0. */
+  page?: number;
+}
+export interface ImageResult {
+  /** A `data:` URL of a WebP. */
+  url: string;
+  /** The file's pages: 1 for everything but a multi-page TIFF. */
+  pages: number;
+}
+export interface PlayCaps {
+  /** Types an element plays: `video/mp4; codecs="avc1.640028"` (`canPlayType`). */
+  mime: string[];
+  /** Types a SourceBuffer takes (`MediaSource.isTypeSupported`). */
+  mse: string[];
+}
+export interface PlayParams {
+  id: string;
+  caps: PlayCaps;
+  at?: number;
+  audioTrack?: number;
+  subtitle?: number;
+}
+export interface AudioTrack {
+  id: number;
+  codec: string;
+  language?: string;
+  title?: string;
+  channels?: number;
+  default: boolean;
+}
+export interface SubtitleTrack {
+  id: number;
+  codec: string;
+  language?: string;
+  title?: string;
+  image: boolean;
+}
+export interface PlayResult {
+  playId: string;
+  plan: PlayPlan;
+  /** Present for the direct plan. */
+  url?: string;
+  /** Present for the remux plan: fragmented MP4, pulled with `streams.read`. */
+  streamId?: string;
+  mime: string;
+  durationMs?: number;
+  tracks: { audio: AudioTrack[]; subtitles: SubtitleTrack[] };
+}
+export interface TracksParams {
+  playId: string;
+  audioTrack?: number;
+  subtitle?: number;
+}
+/** FFmpeg has stopped; ask the next stream with `bloom.play.seek` from where the player is. */
+export interface TracksResult {
+  streamId?: string;
+}
+export interface SubtitlesParams {
+  id: string;
+  track: number;
+}
+export interface SubtitlesResult {
+  vtt: string;
+}
+export interface SeekParams {
+  playId: string;
+  /** Seconds into the file. */
+  at: number;
+}
+export interface SeekResult {
+  /** A new stream from that time; the old one is closed. */
+  streamId: string;
+}
+export interface StopParams {
+  playId: string;
+}
+/** Published as `bloom.play.state` (topic `srctool.bloom.play.state`). */
+export interface PlayState {
+  playId: string;
+  state: "starting" | "playing" | "stalled" | "ended" | "failed";
+  quality?: "source" | "1080p" | "720p";
+  error?: { code: "bloom-ffmpeg-failed" | "bloom-transcode-too-slow"; message: string };
+}
 export interface InfoParams {
   id: string;
 }
@@ -133,4 +221,30 @@ export interface ThumbsEvent {
   streamId: string;
   thumbs: Thumb[];
   done: boolean;
+}
+
+export interface FfmpegStatus {
+  found: boolean;
+  /** A command name on `PATH`, or a path inside Bloom's storage. */
+  path?: string;
+  version?: string;
+  source?: "system" | "downloaded" | "setting";
+  /** Hardware H.264 encoders that work on this machine. */
+  hardware: string[];
+  tooOld?: boolean;
+  /** A pinned build exists for this OS and CPU. */
+  canGet?: boolean;
+  /** The id of a download under way. */
+  getting?: string;
+}
+export interface FfmpegGetResult {
+  jobId: string;
+}
+/** Published as `bloom.ffmpeg.progress` (topic `srctool.bloom.ffmpeg.progress`). */
+export interface FfmpegProgress {
+  jobId: string;
+  done: number;
+  total: number;
+  state: "running" | "verifying" | "unpacking" | "done" | "failed";
+  error?: { code: "bloom-ffmpeg-failed"; message: string };
 }

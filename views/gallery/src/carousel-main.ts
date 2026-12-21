@@ -13,6 +13,7 @@ import {
   connectView,
   copyPath,
   EVERYTHING,
+  FfmpegGet,
   type FolderState,
   followFolder,
   followFullScreen,
@@ -21,6 +22,7 @@ import {
   type Handoff,
   hostImages,
   hostSidecar,
+  hostStreams,
   INFO_WIDTH,
   ItemInfo,
   isInfoShortcut,
@@ -171,6 +173,14 @@ croft.ready.then(async ({ theme }) => {
     infoPanel.empty = id === undefined;
     info.show(id).catch(report);
   };
+  // Converted videos (remux, transcode) arrive as streams and play through Media Source Extensions.
+  viewer.streams = hostStreams(croft, sidecar);
+  // A video that needs FFmpeg offers to get it, and plays once it is there (FR-17, AC-12).
+  const getting = new FfmpegGet(sidecar, croft, () => viewer.requestUpdate());
+  getting.onReady = () => {
+    carousel.retry().catch(report);
+  };
+  viewer.ffmpeg = getting;
   viewer.addEventListener("bloom-played", (event) => {
     infoPanel.played = (event as CustomEvent<Played | undefined>).detail;
   });
@@ -213,8 +223,16 @@ croft.ready.then(async ({ theme }) => {
     report(error);
     viewer.notice = "Full screen isn't available here.";
   });
+  // Audio track and subtitles of the shown video (FR-19, B8).
+  viewer.tracksHost = {
+    choose: (choice) => carousel.chooseTracks(choice),
+    subtitles: (track) => carousel.subtitles(track),
+  };
   viewer.addEventListener("bloom-original", () => {
     carousel.original().catch(report);
+  });
+  viewer.addEventListener("bloom-page", (event) => {
+    carousel.showPage((event as CustomEvent<number>).detail).catch(report);
   });
   viewer.addEventListener("bloom-range", (event) => {
     carousel.see((event as CustomEvent<Range>).detail).catch(report);

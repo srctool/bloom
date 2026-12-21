@@ -489,7 +489,8 @@ export class BloomGallery extends LitElement {
   #tile(position: number) {
     const item = this.tiles?.item(position);
     const frame = item?.kind === "video" ? this.frames?.get(item.id) : undefined;
-    const url = (item && this.tiles?.thumb(item.id)) || frame?.url;
+    // The view's own frame comes first (#83); the sidecar's FFmpeg frame is for what it couldn't read.
+    const url = frame?.url || (item && this.tiles?.thumb(item.id));
     const length = item?.kind === "video" ? (item.durationMs ?? frame?.durationMs) : undefined;
     const label = item
       ? `${item.name}, ${folderName(item.section)}, ${formatSize(item.size)}`

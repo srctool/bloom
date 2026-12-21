@@ -13,6 +13,7 @@ import { around, type Media, MediaUrls } from "./slides.js";
 import type { Range } from "./strip.js";
 import { ThumbCache } from "./thumbcache.js";
 import type { ThumbLoader } from "./thumbs.js";
+import type { Change, TrackChoice } from "./tracks.js";
 import { GridWindow } from "./window.js";
 
 /** Items on each side whose files are fetched ahead (NFR-4): stepping a few times quickly still lands on a sharp picture. */
@@ -175,9 +176,32 @@ export class Carousel {
     await Promise.all([this.#window.show(near, [], 3), this.#urls.want(wanted)]);
   }
 
+  /** Asks again for the shown item's file: FFmpeg arrived, or the first try failed. */
+  async retry(): Promise<void> {
+    if (this.#position === undefined || !this.#item) return;
+    this.#urls.forget([this.#item.id]);
+    await this.open(this.#position);
+  }
+
   /** The shown picture is being looked at closer: swap Croft's reduced copy for the original. */
   async original(): Promise<void> {
     if (this.#item) await this.#urls.original(this.#item);
+  }
+
+  /** Shows another page of the shown multi-page picture (a TIFF). */
+  async showPage(page: number): Promise<void> {
+    if (this.#item) await this.#urls.showPage(this.#item, page);
+  }
+
+  /** Applies a track choice to the shown video (FR-19); see `MediaUrls.choose`. */
+  async chooseTracks(choice: TrackChoice): Promise<Change> {
+    return this.#item ? this.#urls.choose(this.#item, choice) : "none";
+  }
+
+  /** A subtitle track of the shown video as WebVTT. */
+  async subtitles(track: number): Promise<string> {
+    if (!this.#item) throw new Error("No item is shown.");
+    return this.#urls.subtitles(this.#item, track);
   }
 
   step(by: number): Promise<void> {
@@ -189,6 +213,7 @@ export class Carousel {
     const position = this.#position;
     this.#position = undefined;
     this.#item = undefined;
+    this.#urls.release();
     this.#changed();
     return position;
   }
