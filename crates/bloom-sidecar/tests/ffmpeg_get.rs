@@ -247,8 +247,8 @@ async fn fr17_a_missing_file_fails_the_download() {
 }
 
 #[tokio::test]
-async fn fr17_get_without_a_pinned_build_says_so() {
-    let mut host = ready_with(bloom_sidecar::Config::default(), None).await;
+async fn fr17_get_with_an_empty_list_says_no_build_is_pinned() {
+    let mut host = ready_with(bloom_sidecar::Config::default(), Some(&[])).await;
     let reply = host.execute("bloom.ffmpeg.get", json!({})).await;
     let error = reply.outcome.unwrap_err();
     assert_eq!(
@@ -256,6 +256,36 @@ async fn fr17_get_without_a_pinned_build_says_so() {
         json!("bloom-ffmpeg-failed")
     );
     assert!(error.message.contains("pinned"), "{}", error.message);
+}
+
+#[tokio::test]
+async fn fr17_get_with_the_shipped_list_asks_for_this_machines_pinned_address() {
+    // The fake host has no such file, so a machine with a pin fails with a 404 on the pinned
+    // address; one without (macOS) is told no build is pinned. Nothing leaves the test.
+    let mut host = ready_with(bloom_sidecar::Config::default(), None).await;
+    let mine = bloom_core::ffmpeg::pin_for(
+        bloom_core::ffmpeg::PINS,
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+    );
+    match mine {
+        None => {
+            let reply = host.execute("bloom.ffmpeg.get", json!({})).await;
+            let error = reply.outcome.unwrap_err();
+            assert!(error.message.contains("pinned"), "{}", error.message);
+        }
+        Some(pin) => {
+            let job = get(&mut host).await;
+            let last = finished(&mut host, &job).await;
+            assert_eq!(last["state"], json!("failed"), "{last}");
+            assert_eq!(last["error"]["code"], json!("bloom-ffmpeg-failed"));
+            assert!(last["error"]["message"].as_str().unwrap().contains("404"));
+            assert_eq!(
+                host.requests.first().map(|(url, _)| url.as_str()),
+                Some(pin.url)
+            );
+        }
+    }
 }
 
 /// A pin for `archive` bytes whose programs are `build/ffmpeg` and `build/ffprobe`.
