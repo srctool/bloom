@@ -638,7 +638,7 @@ fn unprobed(item: &Item, caps: &Caps) -> Result<Decision, RpcError> {
 }
 
 /// What `ffprobe` says of the file; `None` when there is no `ffprobe` to ask.
-async fn probe(
+pub(crate) async fn probe(
     processes: &Processes,
     ctx: &Context,
     path: &Path,

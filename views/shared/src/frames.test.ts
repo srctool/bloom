@@ -95,3 +95,49 @@ test("NFR-5 the frames kept are bounded, dropping the oldest", async () => {
   assert.equal(frames.get("v0"), undefined);
   assert.notEqual(frames.get(`v${KEEP_FRAMES + 9}`), undefined);
 });
+
+test("FR-4 a video the webview can't read still gets its length from the probe", async () => {
+  const asked: string[] = [];
+  const frames = new VideoFrames(
+    async (id) => id,
+    async () => ({}),
+    () => {},
+    FRAMES_AT_ONCE,
+    async (id) => {
+      asked.push(id);
+      return 83_000;
+    },
+  );
+  frames.want(["a"]);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(frames.get("a"), { durationMs: 83_000 });
+  assert.deepEqual(asked, ["a"]);
+});
+
+test("FR-4 the probe is not asked when the webview already read the length", async () => {
+  const frames = new VideoFrames(
+    async (id) => id,
+    async () => ({ url: "data:f", durationMs: 5_000 }),
+    () => {},
+    FRAMES_AT_ONCE,
+    async () => {
+      throw new Error("not needed");
+    },
+  );
+  frames.want(["a"]);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(frames.get("a"), { url: "data:f", durationMs: 5_000 });
+});
+
+test("FR-4 no FFmpeg means no length and the tile keeps its badge alone", async () => {
+  const frames = new VideoFrames(
+    async (id) => id,
+    async () => ({}),
+    () => {},
+    FRAMES_AT_ONCE,
+    async () => undefined,
+  );
+  frames.want(["a"]);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(frames.get("a"), {});
+});

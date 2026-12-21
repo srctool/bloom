@@ -4,7 +4,8 @@
 /**
  * First frames and lengths for the video tiles (FR-4, Q6): the view loads a visible video
  * through the host's streaming address, and the webview reads its length and draws its first
- * frame. No FFmpeg and no platform code; native or FFmpeg frames stay in M2-9.
+ * frame. A video the webview can't read gets its frame from the sidecar's FFmpeg instead (M2-9),
+ * and its length from the probe.
  *
  * It is bounded: only a few videos load at once, only the ones on screen are wanted, and one
  * that scrolls away stops.
@@ -29,7 +30,11 @@ export type Grab = (url: string, signal: AbortSignal) => Promise<Frame>;
 /** The host's streaming address of an item, or none when the host has no stream URL. */
 export type Address = (id: string) => Promise<string | undefined>;
 
+/** The length of a video the webview couldn't read, from the sidecar's probe (`bloom.info`). */
+export type Length = (id: string) => Promise<number | undefined>;
+
 export class VideoFrames {
+  #length: Length | undefined;
   #address: Address;
   #grab: Grab;
   #changed: () => void;
@@ -39,7 +44,14 @@ export class VideoFrames {
   #running = new Map<string, AbortController>();
   #queue: string[] = [];
 
-  constructor(address: Address, grab: Grab, changed: () => void, limit = FRAMES_AT_ONCE) {
+  constructor(
+    address: Address,
+    grab: Grab,
+    changed: () => void,
+    limit = FRAMES_AT_ONCE,
+    length?: Length,
+  ) {
+    this.#length = length;
     this.#address = address;
     this.#grab = grab;
     this.#changed = changed;
@@ -94,6 +106,11 @@ export class VideoFrames {
         url === undefined || control.signal.aborted ? {} : await this.#grab(url, control.signal);
     } catch {
       frame = {};
+    }
+    // A file the webview couldn't read still has a length if FFmpeg can probe it.
+    if (frame.durationMs === undefined && this.#length && !control.signal.aborted) {
+      const durationMs = await this.#length(id).catch(() => undefined);
+      if (durationMs !== undefined) frame = { ...frame, durationMs };
     }
     if (this.#running.get(id) === control) {
       this.#running.delete(id);

@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Bloom contributors
 
 //! Thumbnails of images (FR-4): decode, apply the EXIF orientation, resize, encode lossy WebP.
-//! Audio files get their cover art or a waveform (FR-18); video frames come later (M2-9).
+//! Audio files get their cover art or a waveform (FR-18); video frames come from FFmpeg where the webview can't play the file (M2-9, `crate::video`).
 //!
 //! Huge images are the memory risk (NFR-5): JPEGs are decoded at 1/2, 1/4 or 1/8 scale, other
 //! formats are refused above [`MAX_DECODED_BYTES`], and decodes running at once share a byte budget
@@ -83,7 +83,8 @@ impl ThumbError {
         -32010
     }
 
-    fn decode(reason: impl ToString) -> Self {
+    /// A picture that can't be made, for a reason the caller gives (FFmpeg printed no frame).
+    pub fn decode(reason: impl ToString) -> Self {
         Self::Decode {
             reason: reason.to_string(),
         }
