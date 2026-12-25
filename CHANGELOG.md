@@ -4,6 +4,11 @@ All notable changes to Bloom. The format follows [Keep a Changelog](https://keep
 
 ## Unreleased
 
+### Fixed
+
+- Carousel: the arrow keys work right after you switch folders, without a click (#147).
+- Carousel: an arrow key pressed while the folder is updating no longer gets undone, so the picture follows the keys (#148).
+
 ## 1.1.0
 
 Bloom plays and shows any format. FFmpeg is a separate program that Bloom finds on your computer or fetches for you; Bloom never bundles it.

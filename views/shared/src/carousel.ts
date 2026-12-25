@@ -39,6 +39,10 @@ export class Carousel {
   #total = 0;
   #position: number | undefined;
   #item: Item | undefined;
+  /** Where the shown file is after a folder update; a step waits for it. */
+  #following: Promise<unknown> = Promise.resolve();
+  /** Raised when the person picks a position, so a folder update doesn't undo it. */
+  #picks = 0;
 
   constructor(
     sidecar: Sidecar,
@@ -143,21 +147,32 @@ export class Carousel {
       return;
     }
     // Follow the shown file to its new position; if it's gone, stay where it was.
-    let next = Math.min(position, total - 1);
-    const id = this.#item?.id;
-    if (id !== undefined) {
-      try {
-        const params = { indexId, id };
-        next = ((await this.#sidecar.call("bloom.position", params)) as PositionResult).index;
-      } catch {
-        // Not in this index any more.
-      }
-    }
+    const picks = this.#picks;
+    const finding = this.#find(this.#item?.id, Math.min(position, total - 1));
+    this.#following = finding;
+    const next = await finding;
     if (this.#position === undefined) return;
-    await Promise.all([this.open(next), this.see(this.#range)]);
+    if (this.#picks !== picks) return this.see(this.#range);
+    await Promise.all([this.#show(next), this.see(this.#range)]);
+  }
+
+  /** The position of this file in the index; `otherwise` if it isn't there any more. */
+  async #find(id: string | undefined, otherwise: number): Promise<number> {
+    if (id === undefined) return otherwise;
+    try {
+      const params = { indexId: this.#indexId, id };
+      return ((await this.#sidecar.call("bloom.position", params)) as PositionResult).index;
+    } catch {
+      return otherwise;
+    }
   }
 
   async open(position: number): Promise<void> {
+    this.#picks++;
+    await this.#show(position);
+  }
+
+  async #show(position: number): Promise<void> {
     if (this.#total === 0) return;
     const at = Math.min(this.#total - 1, Math.max(0, position));
     this.#position = at;
@@ -180,7 +195,7 @@ export class Carousel {
   async retry(): Promise<void> {
     if (this.#position === undefined || !this.#item) return;
     this.#urls.forget([this.#item.id]);
-    await this.open(this.#position);
+    await this.#show(this.#position);
   }
 
   /** The shown picture is being looked at closer: swap Croft's reduced copy for the original. */
@@ -204,8 +219,10 @@ export class Carousel {
     return this.#urls.subtitles(this.#item, track);
   }
 
-  step(by: number): Promise<void> {
-    return this.#position === undefined ? Promise.resolve() : this.open(this.#position + by);
+  async step(by: number): Promise<void> {
+    // Positions count differently once a folder update lands: step from the file that is shown.
+    await this.#following;
+    if (this.#position !== undefined) await this.#show(this.#position + by);
   }
 
   /** Returns the position it was on, for the grid to show. */
