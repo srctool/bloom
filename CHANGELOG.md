@@ -4,6 +4,26 @@ All notable changes to Bloom. The format follows [Keep a Changelog](https://keep
 
 ## Unreleased
 
+## 1.1.2
+
+Two carousel fixes, and more portable Linux and Windows builds. There are no new features and no new permissions.
+
+**These files are unsigned.** Croft installs an unsigned sprout after a warning and asks you to confirm it. Check your download against `SHA256SUMS` on the release. Signed releases follow when Croft can sign.
+
+### Needs
+
+- Croft 0.7 or newer (plugin API `^0.7`).
+
+### Changed
+
+- The Linux sidecar is built on Ubuntu 22.04, so it needs glibc 2.35 or newer instead of the newest one.
+- The Windows sidecar no longer needs the Visual C++ Redistributable.
+
+### Fixed
+
+- Carousel: the arrow keys work right after you switch folders, without a click (#147).
+- Carousel: an arrow key pressed while the folder is updating no longer gets undone, so the picture follows the keys (#148).
+
 ## 1.1.1
 
 Bloom now runs on Croft 0.7. Croft 0.7 refuses a sprout that asks for plugin API `^0.6`, so Bloom 1.1.0 would not install there. There are no new features and no new permissions.
