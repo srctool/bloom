@@ -249,3 +249,27 @@ test("FR-8 stepping past the filtered end stays on the last item, so autoplay ca
   await carousel.step(1);
   assert.deepEqual(shown(carousel), [1, "b"]);
 });
+
+test("FR-8 an arrow pressed while the folder is updating steps from the shown item", async () => {
+  const { names, carousel } = fakes(["b", "c", "d"]);
+  await carousel.folder("1", 3);
+  await carousel.open(0);
+  names.unshift("a");
+  // The key arrives while the shown file's new position is still being looked up.
+  const updating = carousel.folder("1", 4);
+  const stepping = carousel.step(1);
+  await Promise.all([updating, stepping]);
+  assert.deepEqual(shown(carousel), [2, "c"]);
+  assert.deepEqual(carousel.media, { url: "u:c" });
+});
+
+test("FR-8 a filmstrip pick made while the folder is updating stays", async () => {
+  const { names, carousel } = fakes(["b", "c", "d"]);
+  await carousel.folder("1", 3);
+  await carousel.open(0);
+  names.push("e");
+  const updating = carousel.folder("1", 4);
+  const picking = carousel.open(2);
+  await Promise.all([updating, picking]);
+  assert.deepEqual(shown(carousel), [2, "d"]);
+});

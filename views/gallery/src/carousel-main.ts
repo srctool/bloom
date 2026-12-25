@@ -293,7 +293,10 @@ croft.ready.then(async ({ theme }) => {
     if (!active || !latest || carousel.total === 0) return;
     const id = wantOpen;
     if (id === undefined) {
-      if (carousel.position === undefined) await carousel.open(0);
+      if (carousel.position !== undefined) return;
+      await carousel.open(0);
+      // Opened with nothing picked, as after a folder switch: the keys work without a click.
+      viewer.updateComplete.then(() => viewer.focus());
       return;
     }
     try {
@@ -344,6 +347,8 @@ croft.ready.then(async ({ theme }) => {
     wantOpen = undefined;
     drop();
     show();
+    // The focus is on the tree's row: hand the arrow keys back to the carousel.
+    viewer.focus();
   });
   croft.request("projects.active").then((answer) => {
     tree.root = (answer as { project?: { name?: string } } | null)?.project?.name ?? "";
