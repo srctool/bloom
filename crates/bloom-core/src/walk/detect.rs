@@ -201,6 +201,34 @@ mod tests {
     use super::*;
     use MediaKind::{Audio, Image, Video};
 
+    /// Croft reads only an opener's `patterns`, globs on the file name (FR-43, its
+    /// `resources.rs`); any other key passes `sprout validate` and matches nothing.
+    #[test]
+    fn fr_1_the_opener_claims_every_media_extension() {
+        let manifest = include_str!("../../../../sprout.toml");
+        let opener = manifest
+            .split("[[contributes.openers]]")
+            .nth(1)
+            .and_then(|rest| rest.split("\n[").next())
+            .unwrap();
+        let claimed: Vec<&str> = opener
+            .lines()
+            .skip_while(|line| !line.starts_with("patterns = ["))
+            .take_while(|line| !line.is_empty())
+            .flat_map(|line| line.split('"').skip(1).step_by(2))
+            .collect();
+        // `.ts` is left out: it is TypeScript far more often than MPEG-TS.
+        let mut expected: Vec<String> = [IMAGE, VIDEO, AUDIO, &["hdr"]]
+            .concat()
+            .iter()
+            .map(|ext| format!("*.{ext}"))
+            .collect();
+        expected.sort_unstable();
+        let mut claimed: Vec<String> = claimed.iter().map(|p| (*p).to_owned()).collect();
+        claimed.sort_unstable();
+        assert_eq!(claimed, expected);
+    }
+
     #[test]
     fn fr1_kind_by_extension() {
         let table: &[(&str, ByExtension)] = &[

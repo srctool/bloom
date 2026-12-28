@@ -176,7 +176,20 @@ id = "media"
 part = "gallery"
 view = "gallery"
 access = "read"
-files = ["image/*", "video/*", "audio/*", "*.heic", "*.heif", "*.tif*", "*.raf", "*.orf", "*.hdr", "*.tga", "*.cr2", "*.cr3", "*.nef", "*.arw", "*.dng", "*.psd", "*.jxl", "*.exr", "*.mkv", "*.avi", "*.flac", "*.opus", "*.wma", "*.ape", "*.aiff", "*.aif", "*.wv"]
+# Croft matches these globs against the file name and reads no MIME types (its FR-43).
+patterns = [
+    "*.jpg", "*.jpeg", "*.jpe", "*.jfif", "*.png", "*.apng", "*.gif", "*.webp", "*.avif",
+    "*.bmp", "*.dib", "*.ico", "*.cur", "*.svg", "*.tif", "*.tiff", "*.heic", "*.heif", "*.hif",
+    "*.jxl", "*.psd", "*.psb", "*.exr", "*.tga", "*.cr2", "*.cr3", "*.crw", "*.nef", "*.nrw",
+    "*.arw", "*.srf", "*.sr2", "*.raf", "*.orf", "*.rw2", "*.dng", "*.pef", "*.srw", "*.x3f",
+    "*.3fr", "*.erf", "*.kdc", "*.mrw", "*.iiq", "*.hdr",
+    "*.mp4", "*.m4v", "*.mov", "*.qt", "*.mkv", "*.webm", "*.avi", "*.wmv", "*.asf", "*.flv",
+    "*.f4v", "*.mpg", "*.mpeg", "*.mpe", "*.m2v", "*.m2ts", "*.mts", "*.3gp", "*.3g2", "*.ogv",
+    "*.vob", "*.mxf", "*.rm", "*.rmvb", "*.divx", "*.dv",
+    "*.mp3", "*.m4a", "*.m4b", "*.aac", "*.flac", "*.ogg", "*.oga", "*.opus", "*.wav", "*.wave",
+    "*.aif", "*.aiff", "*.aifc", "*.wma", "*.ape", "*.wv", "*.mka", "*.ac3", "*.eac3", "*.dts",
+    "*.amr", "*.caf", "*.au",
+]
 
 [[contributes.systemActions]]
 id = "openInBloom"

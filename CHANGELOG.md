@@ -11,6 +11,7 @@ All notable changes to Bloom. The format follows [Keep a Changelog](https://keep
 
 ### Fixed
 
+- Opening a picture, video or audio file from Croft's file list now reaches Bloom: the opener names its types the way Croft reads them.
 - Carousel: the arrow keys work right after you switch folders, without a click (#147).
 - Carousel: an arrow key pressed while the folder is updating no longer gets undone, so the picture follows the keys (#148).
 
